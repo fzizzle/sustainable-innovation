@@ -1,0 +1,12 @@
+velib-explorer/data/
+velib-data/raw/
+velib-data/*.parquet
+velib-data/*.csv
+velib-data/cacert.pem
+velib-data/velib_logger.log
+velib-data/velib_logger.pid
+extracted/
+*.zip
+__pycache__/
+.pytest_cache/
+.DS_Store
