@@ -17,10 +17,17 @@ ARCHIVE_CSV_COLUMNS = (
 
 
 def _finish(df, source):
-    """Coerce to the unified schema, in order, with the agreed dtypes."""
+    """
+    Coerce to the unified schema, in order, with the agreed dtypes.
+
+    `bikes` is taken from the caller when the source publishes its own total, and
+    derived from the type split only when it does not. The two disagree in real
+    data: see load_kaggle.
+    """
     df = df.copy()
     df["source"] = source
-    df["bikes"] = df["mechanical"].fillna(0) + df["ebike"].fillna(0)
+    if "bikes" not in df.columns:
+        df["bikes"] = df["mechanical"].fillna(0) + df["ebike"].fillna(0)
     for col in ("capacity", "mechanical", "ebike", "bikes", "docks_free"):
         df[col] = df[col].astype("Int32")
     df["station_id"] = df["station_id"].astype("Int64")
@@ -74,11 +81,21 @@ def load_archive_chunks(csv_path, chunksize=1_000_000):
 
 
 def load_kaggle(parquet_path):
-    """Load the December 2025 Kaggle parquet. tbin_utc is the 5-minute bin."""
+    """
+    Load the December 2025 Kaggle parquet. tbin_utc is the 5-minute bin.
+
+    Data-quality fix: in 25 of the 4,227 snapshots the whole network lost its
+    num_bikes_available_types array, leaving mechanical = ebike = 0 while the
+    published total is non-zero (35,836 rows, 0.56%). The reverse never happens.
+    So the total is authoritative and the split is nulled for those rows; deriving
+    bikes from the split instead would invent 35,836 empty stations and report the
+    empty rate as 2.94% rather than the true 2.36%.
+    """
     raw = pd.read_parquet(parquet_path, columns=[
         "tbin_utc", "station_id", "bikes", "capacity", "mechanical", "ebike",
         "status", "lat", "lon", "name",
     ])
+    split_lost = (raw["mechanical"] + raw["ebike"] == 0) & (raw["bikes"] > 0)
     out = pd.DataFrame({
         "ts": pd.to_datetime(raw["tbin_utc"], utc=True),
         "station_id": raw["station_id"],
@@ -86,8 +103,9 @@ def load_kaggle(parquet_path):
         "lat": raw["lat"],
         "lon": raw["lon"],
         "capacity": raw["capacity"],
-        "mechanical": raw["mechanical"],
-        "ebike": raw["ebike"],
+        "mechanical": raw["mechanical"].astype("Int32").mask(split_lost),
+        "ebike": raw["ebike"].astype("Int32").mask(split_lost),
+        "bikes": raw["bikes"],
         "docks_free": pd.Series([pd.NA] * len(raw), dtype="Int32",
                                 index=raw.index),
         "operative": raw["status"].astype("string").str.upper().eq("OK"),
@@ -115,6 +133,7 @@ def load_live(csv_path):
         "capacity": raw["capacity"],
         "mechanical": raw["available_mechanical"],
         "ebike": raw["available_electrical"],
+        "bikes": raw["num_bikes_available"],
         "docks_free": raw["num_docks_available"],
         "operative": raw["is_renting"].fillna(0).astype(int).eq(1),
     })

@@ -109,6 +109,57 @@ def test_kaggle_loader_produces_the_unified_schema(tmp_path):
     assert pd.isna(df.iloc[0]["docks_free"])
 
 
+def _kaggle_frame(rows):
+    """rows: (bikes, mechanical, ebike)."""
+    n = len(rows)
+    return pd.DataFrame({
+        "ts_utc": [pd.Timestamp("2025-12-02T00:00:49")] * n,
+        "tbin_utc": [pd.Timestamp("2025-12-02T00:00:00")] * n,
+        "station_id": list(range(n)),
+        "bikes": [r[0] for r in rows],
+        "capacity": [30] * n,
+        "mechanical": [r[1] for r in rows],
+        "ebike": [r[2] for r in rows],
+        "status": ["OK"] * n,
+        "lat": [48.8] * n, "lon": [2.3] * n,
+        "name": [f"S{i}" for i in range(n)],
+        "temp_C": [1.0] * n, "precip_mm": [0.0] * n, "wind_mps": [1.0] * n,
+    })
+
+
+def test_kaggle_loader_trusts_the_published_total_over_the_type_split(tmp_path):
+    """
+    25 of the 4,227 snapshots lost their num_bikes_available_types array, leaving
+    mechanical=ebike=0 while the total is non-zero. Deriving bikes from the split
+    would invent 35,836 phantom empty stations and push the empty rate from
+    2.36% to 2.94%.
+    """
+    path = tmp_path / "k.parquet"
+    _kaggle_frame([(22, 0, 0), (17, 12, 5)]).to_parquet(path)
+    df = loaders.load_kaggle(path)
+    assert df.iloc[0]["bikes"] == 22, "the total is authoritative"
+    assert df.iloc[1]["bikes"] == 17
+
+
+def test_kaggle_loader_nulls_the_type_split_when_it_contradicts_the_total(tmp_path):
+    """Zeroed types must become NA, so fleet-mix charts skip them rather than
+    silently counting them as zero mechanical and zero electric."""
+    path = tmp_path / "k.parquet"
+    _kaggle_frame([(22, 0, 0), (17, 12, 5), (0, 0, 0)]).to_parquet(path)
+    df = loaders.load_kaggle(path)
+    assert pd.isna(df.iloc[0]["mechanical"]) and pd.isna(df.iloc[0]["ebike"])
+    assert df.iloc[1]["mechanical"] == 12 and df.iloc[1]["ebike"] == 5
+    # a genuinely empty station has a consistent zero and must be preserved
+    assert df.iloc[2]["mechanical"] == 0 and df.iloc[2]["bikes"] == 0
+
+
+def test_live_loader_trusts_the_published_total(tmp_path):
+    path = write(tmp_path, "live.csv", LIVE_SAMPLE)
+    df = loaders.load_live(path)
+    assert df.iloc[0]["bikes"] == 17  # num_bikes_available, matches 12+5
+    assert df.iloc[1]["bikes"] == 0
+
+
 def test_kaggle_loader_maps_closed_to_not_operative(tmp_path):
     raw = pd.DataFrame({
         "ts_utc": [pd.Timestamp("2025-12-02T00:00:49")],

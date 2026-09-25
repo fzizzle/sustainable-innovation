@@ -58,6 +58,20 @@ them in tests where cheap.
 - Weather is joined per row but has almost no range: precipitation maxes at
   **1.9 mm** across all 15 days. It is drizzle, not rain. **Do not build
   rain-related conclusions on it.** Surface the columns; caveat them in the UI.
+- **Known defect — the type split is lost in 25 snapshots.** In 35,836 rows
+  (0.56%), `mechanical` and `ebike` are both 0 while the published `bikes` total
+  is non-zero. The reverse never occurs. The affected rows are not scattered:
+  they are 25 whole 5-minute bins out of 4,227, spread over 9 days between
+  2025-12-02 20:55 and 2025-12-15 10:30, each hitting essentially the entire
+  network (1,386-1,459 stations, median 1,440). It is a scrape artifact — the
+  collector captured `num_bikes_available` but not the
+  `num_bikes_available_types` array.
+  **Therefore `bikes` is authoritative and the split must be nulled, not zeroed,
+  for those rows.** Deriving `bikes = mechanical + ebike` instead invents 35,836
+  phantom empty stations and reports the empty rate as **2.94% instead of the
+  true 2.36%** — a 25% overstatement of the headline metric. Any fleet-mix
+  (mechanical vs electric) analysis must exclude the nulled rows rather than
+  counting them as zero.
 - Provenance is undocumented by the uploader. The station_id join is the only
   evidence it came from the official feed. Cite it as a third-party scrape.
 
