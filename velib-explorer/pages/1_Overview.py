@@ -25,7 +25,6 @@ for source in sources:
     if timeline.empty:
         continue
     ts = pd.to_datetime(timeline["ts"], utc=True)
-    obs = timeline["obs"].sum()
     gaps = ts.sort_values().diff().dropna().dt.total_seconds() / 60
     cadence = gaps.median() if not gaps.empty else float("nan")
     if cadence and cadence == cadence and cadence > 0:
@@ -39,7 +38,6 @@ for source in sources:
         "To": ts.max().strftime("%Y-%m-%d %H:%M"),
         "Days": (ts.max() - ts.min()).days,
         "Snapshots": len(timeline),
-        "Observations": int(obs),
         "Stations": len(station),
         "Cadence (min)": round(cadence, 1) if cadence == cadence else None,
         "Complete": completeness,
@@ -50,9 +48,10 @@ for source in sources:
 st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 st.caption(
-    "Empty and Full are shares of **valid** observations — a station that is "
-    "offline or has no docks is excluded rather than counted as a failure. Full "
-    "uses `bikes >= capacity`, the only definition all three sources support."
+    "Empty and Full are the **share of the time** a station was unusable, across "
+    "the whole network. Stations that are offline or have no docks are excluded "
+    "rather than counted as failures. Full uses `bikes >= capacity`, the only "
+    "definition all three sources support."
 )
 
 st.subheader("Network churn between eras")

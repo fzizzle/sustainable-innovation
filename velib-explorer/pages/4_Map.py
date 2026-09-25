@@ -101,7 +101,7 @@ else:
             size="capacity", trendline="ols", color=metric,
             color_continuous_scale="Reds",
             labels={"elevation_m": "Elevation (m)",
-                    metric: "% of observations"})
+                    metric: "% of the time"})
         fig.update_layout(height=440, coloraxis_showscale=False)
         st.plotly_chart(fig, width="stretch")
 

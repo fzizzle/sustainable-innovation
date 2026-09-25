@@ -28,8 +28,8 @@ tz = st.sidebar.selectbox("Timezone", ["Europe/Paris", "UTC"])
 
 st.subheader("By hour of day")
 st.caption(
-    "Shares are of valid observations: a station that is offline or has no docks "
-    "is excluded, not counted as a failure."
+    "Share of the time a station was unusable. Stations that are offline or "
+    "have no docks are excluded rather than counted as failures."
 )
 
 frames = []
@@ -48,7 +48,7 @@ for source in sources:
 if frames:
     combined = pd.concat(frames).sort_values("hour")
     fig = px.line(combined, x="hour", y=metric, color="Dataset", markers=True,
-                  labels={"hour": f"Hour ({tz})", metric: "% of observations"})
+                  labels={"hour": f"Hour ({tz})", metric: "% of the time"})
     fig.update_layout(hovermode="x unified", height=430,
                       legend=dict(orientation="h", y=-0.2))
     st.plotly_chart(fig, width="stretch")
@@ -78,7 +78,7 @@ for source in sources:
     fig.add_scatter(x=daily["ts"], y=daily["empty_pct"], name="Empty", mode="lines")
     fig.add_scatter(x=daily["ts"], y=daily["full_pct"], name="Full", mode="lines")
     fig.update_layout(title=ui.SOURCE_LABELS[source], height=280,
-                      yaxis_title="% of observations", hovermode="x unified",
+                      yaxis_title="% of the time", hovermode="x unified",
                       margin=dict(t=40, b=20))
     st.plotly_chart(fig, width="stretch")
 
@@ -95,7 +95,6 @@ for source in sources:
     for kind, group in timeline.groupby("Kind"):
         weekday_rows.append({
             "Dataset": ui.SOURCE_LABELS[source], "Kind": kind,
-            "Observations": int(group["obs"].sum()),
             "Empty %": round(ui.weighted_rate(group, "empty_pct"), 2),
             "Full %": round(ui.weighted_rate(group, "full_pct"), 2),
         })

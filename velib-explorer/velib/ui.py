@@ -58,6 +58,20 @@ def load_elevation():
     return pd.read_parquet(config.ELEVATION_PARQUET)
 
 
+def coverage_pct(obs, snapshots):
+    """
+    Share of the dataset's snapshots in which this station actually reported.
+
+    This is what the raw observation count was standing in for. 4,227 readings
+    means nothing on its own; "reported for 100% of the period" is the real
+    signal, and it is the thing that stops a station installed two days before
+    the end from topping the worst-station chart.
+    """
+    if not snapshots:
+        return float("nan")
+    return obs / snapshots * 100
+
+
 def default_min_obs(snapshots):
     """
     A reliability floor scaled to how long the dataset actually ran.
@@ -77,18 +91,22 @@ def snapshot_count(source):
     return len(timeline)
 
 
-def min_obs_input(source, key):
-    """Sidebar reliability floor, defaulted from the source's own length."""
+def min_obs_input(source, key, default_share=25):
+    """
+    Sidebar reliability floor, expressed as a share of the period.
+
+    Asked as a percentage rather than a raw reading count: "reported for at least
+    a quarter of the period" means the same thing whether the dataset ran for 134
+    days or one afternoon, and a raw count does not.
+    """
     snapshots = snapshot_count(source)
-    default = default_min_obs(snapshots)
-    value = st.sidebar.number_input(
-        "Minimum observations per station", 0, max(default * 10, 1000),
-        default, max(1, default // 10), key=key)
+    share = st.sidebar.slider(
+        "Only stations reporting for at least this share of the period",
+        0, 100, default_share, 5, format="%d%%", key=key)
     st.sidebar.caption(
-        f"{SOURCE_LABELS.get(source, source)} has {snapshots:,} snapshots, so a "
-        f"station seen throughout has about {snapshots:,} observations."
+        f"{SOURCE_LABELS.get(source, source)} covers {snapshots:,} snapshots."
     )
-    return value
+    return snapshots * share / 100
 
 
 def weighted_rate(frame, column):

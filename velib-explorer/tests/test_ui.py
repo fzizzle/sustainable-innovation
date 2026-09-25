@@ -1,3 +1,5 @@
+import pytest
+
 from velib.ui import default_min_obs
 
 
@@ -17,3 +19,16 @@ def test_short_dataset_keeps_a_usable_floor():
 
 def test_empty_dataset_does_not_crash():
     assert default_min_obs(0) == 0
+
+
+def test_coverage_is_a_share_of_the_period():
+    from velib.ui import coverage_pct
+    assert coverage_pct(4227, 4227) == 100.0
+    assert coverage_pct(1056, 4227) == pytest.approx(24.98, abs=0.01)
+    assert coverage_pct(3, 4227) == pytest.approx(0.07, abs=0.01)
+
+
+def test_coverage_handles_an_empty_dataset():
+    import math
+    from velib.ui import coverage_pct
+    assert math.isnan(coverage_pct(0, 0))

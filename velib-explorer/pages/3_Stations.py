@@ -33,6 +33,9 @@ if stations.empty:
     st.warning("No station aggregate for this source. Run: python3 -m velib.build")
     st.stop()
 
+snapshots = ui.snapshot_count(source)
+stations = stations.assign(
+    coverage=ui.coverage_pct(stations["obs"], snapshots))
 filtered = stations[stations["obs"] >= min_obs].sort_values(mode, ascending=False)
 
 cols = st.columns(4)
@@ -48,11 +51,12 @@ if search:
                                                               na=False)]
 
 st.dataframe(
-    filtered[["station_name", "obs", "empty_pct", "full_pct", "bad_pct",
-              "capacity"]]
-    .rename(columns={"station_name": "Station", "obs": "Observations",
+    filtered[["station_name", "empty_pct", "full_pct", "bad_pct",
+              "capacity", "coverage"]]
+    .rename(columns={"station_name": "Station",
                      "empty_pct": "Empty %", "full_pct": "Full %",
-                     "bad_pct": "Either %", "capacity": "Capacity"})
+                     "bad_pct": "Either %", "capacity": "Capacity",
+                     "coverage": "Reported for %"})
     .round(2),
     width="stretch", hide_index=True, height=400)
 
@@ -61,8 +65,8 @@ top = filtered.head(20)
 if not top.empty:
     fig = px.bar(top, x=mode, y="station_name", orientation="h",
                  color=mode, color_continuous_scale="Reds",
-                 labels={mode: "% of observations", "station_name": ""},
-                 hover_data=["obs", "empty_pct", "full_pct"])
+                 labels={mode: "% of the time", "station_name": ""},
+                 hover_data=["coverage", "empty_pct", "full_pct"])
     fig.update_layout(height=620, yaxis=dict(autorange="reversed"),
                       coloraxis_showscale=False)
     st.plotly_chart(fig, width="stretch")
@@ -95,7 +99,9 @@ if choice:
             detail = metrics.add_flags(pd.concat(parts, ignore_index=True))
             rates = metrics.overall_rates(detail)
             cells = st.columns(4)
-            cells[0].metric("Observations", f"{rates['obs']:,}")
+            cells[0].metric("Reported for",
+                            f"{ui.coverage_pct(rates['obs'], snapshots):.0f}% "
+                            f"of the period")
             cells[1].metric("Empty", f"{rates['empty_pct']:.1f}%")
             cells[2].metric("Full", f"{rates['full_pct']:.1f}%")
             cells[3].metric("Capacity", f"{int(detail['capacity'].max())}")
@@ -103,7 +109,7 @@ if choice:
             hourly = metrics.by_hour(detail).reset_index()
             fig = px.line(hourly, x="hour", y=["empty_pct", "full_pct"],
                           markers=True,
-                          labels={"value": "% of observations",
+                          labels={"value": "% of the time",
                                   "hour": "Hour (UTC)", "variable": ""})
             fig.update_layout(height=340, title=f"{choice} — hour-of-day profile",
                               hovermode="x unified")

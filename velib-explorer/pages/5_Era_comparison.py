@@ -55,7 +55,6 @@ for source in sources:
     kept = keep_well_covered(source)
     rows.append({
         "Dataset": ui.SOURCE_LABELS[source],
-        "Observations": int(timeline["obs"].sum()),
         "Empty %": round(ui.weighted_rate(timeline, "empty_pct"), 2),
         "Full %": round(ui.weighted_rate(timeline, "full_pct"), 2),
         "Stations": len(kept),
@@ -69,7 +68,7 @@ melted = headline.melt(id_vars="Dataset", value_vars=["Empty %", "Full %"],
 fig = px.bar(melted, x="Dataset", y="Percent", color="Metric", barmode="group",
              text_auto=".2f",
              color_discrete_map={"Empty %": "#c0392b", "Full %": "#2874a6"})
-fig.update_layout(height=400, yaxis_title="% of valid observations")
+fig.update_layout(height=400, yaxis_title="% of the time")
 st.plotly_chart(fig, width="stretch")
 
 st.info(
@@ -91,7 +90,7 @@ if frames:
                                    "full_pct": "Full"}.get, key="era_metric")
     fig = px.line(combined.sort_values("hour"), x="hour", y=metric,
                   color="Dataset", markers=True,
-                  labels={"hour": "Hour (UTC)", metric: "% of observations"})
+                  labels={"hour": "Hour (UTC)", metric: "% of the time"})
     fig.update_layout(height=430, hovermode="x unified",
                       legend=dict(orientation="h", y=-0.2))
     st.plotly_chart(fig, width="stretch")
