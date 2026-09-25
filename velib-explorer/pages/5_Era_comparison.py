@@ -1,0 +1,119 @@
+"""R7 — 2020-21 against Dec 2025 against now, on identical metrics."""
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from velib import ui  # noqa: E402
+
+st.set_page_config(page_title="Era comparison", page_icon="⚖️", layout="wide")
+st.title("Era comparison")
+
+st.warning(
+    "**These windows are not like for like.** The 2020-21 archive is 134 "
+    "lockdown days at 15-minute resolution and 61% complete; Dec 2025 is 15 "
+    "ordinary days at 5-minute resolution and 99.9% complete; the live log is "
+    "days old. Differences below are a hypothesis to test in the field, not a "
+    "proven trend."
+)
+
+sources = ui.available_sources()
+if len(sources) < 2:
+    st.info("Build at least two datasets to compare. Run: python3 -m velib.build")
+    st.stop()
+
+min_obs = st.sidebar.number_input("Minimum observations per station", 0, 1_000_000,
+                                  1000, 100, key="era_minobs")
+
+st.subheader("Headline rates")
+rows = []
+for source in sources:
+    timeline = ui.load_agg("timeline", source)
+    station = ui.load_agg("station", source)
+    if timeline.empty:
+        continue
+    kept = station[station["obs"] >= min_obs]
+    rows.append({
+        "Dataset": ui.SOURCE_LABELS[source],
+        "Observations": int(timeline["obs"].sum()),
+        "Empty %": round(ui.weighted_rate(timeline, "empty_pct"), 2),
+        "Full %": round(ui.weighted_rate(timeline, "full_pct"), 2),
+        "Stations": len(kept),
+        "Bad >25%": int((kept["bad_pct"] > 25).sum()),
+    })
+headline = pd.DataFrame(rows)
+st.dataframe(headline, width="stretch", hide_index=True)
+
+melted = headline.melt(id_vars="Dataset", value_vars=["Empty %", "Full %"],
+                       var_name="Metric", value_name="Percent")
+fig = px.bar(melted, x="Dataset", y="Percent", color="Metric", barmode="group",
+             text_auto=".2f",
+             color_discrete_map={"Empty %": "#c0392b", "Full %": "#2874a6"})
+fig.update_layout(height=400, yaxis_title="% of valid observations")
+st.plotly_chart(fig, width="stretch")
+
+st.info(
+    "**The move is in Full %, not Empty %.** If the failure mode has shifted "
+    "from 'I cannot find a bike' to 'I cannot park it', that changes the problem "
+    "statement and therefore the concept."
+)
+
+st.subheader("Hour of day, overlaid")
+frames = []
+for source in sources:
+    hourly = ui.load_agg("hourly", source)
+    if not hourly.empty:
+        frames.append(hourly.assign(Dataset=ui.SOURCE_LABELS[source]))
+if frames:
+    combined = pd.concat(frames)
+    metric = st.radio("Metric", ["empty_pct", "full_pct"], horizontal=True,
+                      format_func={"empty_pct": "Empty",
+                                   "full_pct": "Full"}.get, key="era_metric")
+    fig = px.line(combined.sort_values("hour"), x="hour", y=metric,
+                  color="Dataset", markers=True,
+                  labels={"hour": "Hour (UTC)", metric: "% of observations"})
+    fig.update_layout(height=430, hovermode="x unified",
+                      legend=dict(orientation="h", y=-0.2))
+    st.plotly_chart(fig, width="stretch")
+
+st.subheader("Stations that are chronically bad in every era")
+st.caption(
+    "Stations present in all datasets, ranked by their worst share. A station "
+    "broken in 2021 and still broken now is the strongest possible target for "
+    "fieldwork."
+)
+
+tables = {}
+for source in sources:
+    station = ui.load_agg("station", source)
+    station = station[station["obs"] >= min_obs]
+    if not station.empty:
+        tables[source] = station.set_index("station_key")
+
+if len(tables) >= 2:
+    shared = set.intersection(*(set(t.index) for t in tables.values()))
+    st.caption(f"{len(shared):,} stations appear in all {len(tables)} datasets.")
+    first = next(iter(tables.values()))
+    records = []
+    for key in shared:
+        row = {"Station": first.loc[key, "station_name"]}
+        worst = 0.0
+        for source, table in tables.items():
+            value = float(table.loc[key, "bad_pct"])
+            row[ui.SOURCE_LABELS[source]] = round(value, 1)
+            worst = max(worst, value)
+        row["_worst"] = worst
+        records.append(row)
+    if records:
+        chronic = (pd.DataFrame(records)
+                   .sort_values("_worst", ascending=False)
+                   .drop(columns="_worst")
+                   .head(25))
+        st.dataframe(chronic, width="stretch", hide_index=True)
+
+ui.show_caveats(sources)
