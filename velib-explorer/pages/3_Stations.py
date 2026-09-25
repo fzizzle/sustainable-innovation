@@ -22,7 +22,7 @@ if not sources:
 
 source = st.sidebar.selectbox("Dataset", sources,
                               format_func=lambda s: ui.SOURCE_LABELS[s])
-min_obs = st.sidebar.number_input("Minimum observations", 0, 1_000_000, 1000, 100)
+min_obs = ui.min_obs_input(source, "stations_minobs")
 mode = st.sidebar.radio("Rank by", ["bad_pct", "empty_pct", "full_pct"],
                         format_func={"bad_pct": "Empty or full",
                                      "empty_pct": "Empty only",

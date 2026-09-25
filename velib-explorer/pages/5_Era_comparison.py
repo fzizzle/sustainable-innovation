@@ -27,17 +27,32 @@ if len(sources) < 2:
     st.info("Build at least two datasets to compare. Run: python3 -m velib.build")
     st.stop()
 
-min_obs = st.sidebar.number_input("Minimum observations per station", 0, 1_000_000,
-                                  1000, 100, key="era_minobs")
+# An absolute observation floor is meaningless across datasets of wildly
+# different length: 1,000 observations is a quarter of Dec 2025 but more than the
+# live log will hold for ten days. Filter on share of each period instead.
+coverage = st.sidebar.slider(
+    "Require each station to be present for at least this share of its dataset",
+    0, 100, 25, 5, format="%d%%", key="era_coverage") / 100
+st.sidebar.caption(
+    "Applied per dataset, so the same standard means the same thing whether the "
+    "period is 134 days or one afternoon."
+)
+
+
+def keep_well_covered(source):
+    """Stations seen for at least `coverage` of that source's own snapshots."""
+    station = ui.load_agg("station", source)
+    floor = ui.snapshot_count(source) * coverage
+    return station[station["obs"] >= floor]
+
 
 st.subheader("Headline rates")
 rows = []
 for source in sources:
     timeline = ui.load_agg("timeline", source)
-    station = ui.load_agg("station", source)
     if timeline.empty:
         continue
-    kept = station[station["obs"] >= min_obs]
+    kept = keep_well_covered(source)
     rows.append({
         "Dataset": ui.SOURCE_LABELS[source],
         "Observations": int(timeline["obs"].sum()),
@@ -90,8 +105,7 @@ st.caption(
 
 tables = {}
 for source in sources:
-    station = ui.load_agg("station", source)
-    station = station[station["obs"] >= min_obs]
+    station = keep_well_covered(source)
     if not station.empty:
         tables[source] = station.set_index("station_key")
 

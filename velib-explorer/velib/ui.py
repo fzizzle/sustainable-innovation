@@ -58,6 +58,39 @@ def load_elevation():
     return pd.read_parquet(config.ELEVATION_PARQUET)
 
 
+def default_min_obs(snapshots):
+    """
+    A reliability floor scaled to how long the dataset actually ran.
+
+    A fixed floor cannot serve datasets three orders of magnitude apart: 1,000
+    observations is a quarter of the Dec 2025 period but more than the live log
+    will hold for ten days, so a fixed 1,000 renders the live dataset empty.
+    Require a station to have been seen for a quarter of the period instead.
+    """
+    if not snapshots:
+        return 0
+    return max(1, int(snapshots * 0.25))
+
+
+def snapshot_count(source):
+    timeline = load_agg("timeline", source)
+    return len(timeline)
+
+
+def min_obs_input(source, key):
+    """Sidebar reliability floor, defaulted from the source's own length."""
+    snapshots = snapshot_count(source)
+    default = default_min_obs(snapshots)
+    value = st.sidebar.number_input(
+        "Minimum observations per station", 0, max(default * 10, 1000),
+        default, max(1, default // 10), key=key)
+    st.sidebar.caption(
+        f"{SOURCE_LABELS.get(source, source)} has {snapshots:,} snapshots, so a "
+        f"station seen throughout has about {snapshots:,} observations."
+    )
+    return value
+
+
 def weighted_rate(frame, column):
     """Observation-weighted mean of a percentage column."""
     obs = frame["obs"].sum()

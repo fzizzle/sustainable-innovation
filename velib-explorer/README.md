@@ -58,3 +58,14 @@ offline station is not a rebalancing failure.
 ```bash
 python3 -m pytest
 ```
+
+## Known limitation: colliding station names
+
+The cross-era join key is the normalised station name, because the 2020-21
+archive publishes no station IDs. French communes reuse square names, so a
+handful of keys merge two genuinely different stations — *Place du Général de
+Gaulle*, *Place Nelson Mandela*, *Cimetière Communal*, *Verdun - Carnot*. It
+affects 7 of 1,375 keys in the archive and 4 of 1,469 in Dec 2025 (~0.4%), and
+only the station-level tables; the headline rates are computed from raw rows and
+are unaffected. Such a key is identifiable by having about twice as many
+observations as the dataset has snapshots.

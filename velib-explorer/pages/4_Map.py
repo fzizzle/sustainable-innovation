@@ -27,8 +27,7 @@ source = st.sidebar.selectbox("Dataset", sources,
 metric = st.sidebar.radio("Colour by", ["empty_pct", "full_pct", "bad_pct"],
                           format_func={"empty_pct": "Empty", "full_pct": "Full",
                                        "bad_pct": "Either"}.get, key="map_metric")
-min_obs = st.sidebar.number_input("Minimum observations", 0, 1_000_000, 1000, 100,
-                                  key="map_minobs")
+min_obs = ui.min_obs_input(source, "map_minobs")
 
 stations = ui.load_agg("station", source)
 stations = stations[(stations["obs"] >= min_obs)
