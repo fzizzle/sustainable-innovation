@@ -10,3 +10,7 @@ extracted/
 __pycache__/
 .pytest_cache/
 .DS_Store
+
+# stray duplicate Kaggle downloads
+velib_concat.parquet*
+*.parquet
