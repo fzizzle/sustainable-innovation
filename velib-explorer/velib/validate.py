@@ -7,6 +7,21 @@ The bar is deliberately unkind. On live Lyon roughly 45% of stations have at
 least one disabled vehicle, so picking 20 stations at random already scores about
 0.45. A combined score of 0.5 is noise dressed as a result. Report the random
 baseline next to every number so that cannot be glossed over.
+
+Two things the random baseline must get right, or it quietly biases every
+lift_over_random in the detector's favour:
+
+1. It must be scored on the same population the ranked methods compete over.
+   rank_stations drops stations below min_bikes, so evaluate() restricts the
+   labelled population to those rankable stations before computing the
+   baseline -- handing random the full labelled population, including
+   stations the detector could never have picked, lets it draw from a pool
+   with a different disabled rate and inflates every lift.
+2. A null disabled_bikes reading is "unknown", not "zero" -- Velib' publishes
+   only nulls, so collapsing null into 0 would label every unmeasured
+   station fault-free and manufacture ground truth out of nothing. Unknown
+   stations are excluded from the labelled population entirely, the same
+   way detect.RateTable never confuses "no data" with "measured zero".
 """
 
 import numpy as np
@@ -16,16 +31,28 @@ from velib import detect
 
 
 def label_stations(snapshots):
-    """Ground truth per station, from its most recent snapshot."""
+    """
+    Ground truth per station, from its most recent snapshot.
+
+    A null disabled_bikes reading means the field was never reported -- this
+    is exactly what Velib' publishes, always -- not that nothing is broken.
+    Those stations are dropped from the labelled population entirely rather
+    than counted as "no disabled vehicle", so calling this on a feed with no
+    real ground truth yields an empty (or partial) label set instead of a
+    confident-looking validation built on nothing.
+    """
     columns = ["station_id", "has_disabled", "disabled_bikes"]
     if snapshots.empty:
         return pd.DataFrame(columns=columns)
     latest = (snapshots.sort_values("ts")
               .drop_duplicates(subset=["city", "station_id"], keep="last")
               .reset_index(drop=True))
+    known = latest[latest["disabled_bikes"].notna()]
+    if known.empty:
+        return pd.DataFrame(columns=columns)
     out = pd.DataFrame({
-        "station_id": latest["station_id"],
-        "disabled_bikes": latest["disabled_bikes"].fillna(0).astype(int),
+        "station_id": known["station_id"],
+        "disabled_bikes": known["disabled_bikes"].astype(int),
     })
     out["has_disabled"] = out["disabled_bikes"] > 0
     return out[columns]
@@ -58,7 +85,17 @@ def baseline_random(labels, k=20, seed=0, trials=200):
 
 
 def evaluate(snapshots, events, rates, k=20, **kwargs):
-    """Compare the combined detector with each single signal and with random."""
+    """
+    Compare the combined detector with each single signal and with random.
+
+    The random baseline is scored on the rankable population -- the station
+    ids rank_stations actually returns -- not on every labelled station.
+    rank_stations drops stations below min_bikes, so the full labelled
+    population includes stations the ranked methods could never have picked;
+    if those excluded stations have a different disabled rate (they do, on
+    live Lyon), handing them to random inflates or deflates every
+    lift_over_random relative to methods that were never allowed to pick them.
+    """
     labels = label_stations(snapshots)
 
     combined = detect.rank_stations(snapshots, events, rates,
@@ -75,7 +112,8 @@ def evaluate(snapshots, events, rates, k=20, **kwargs):
     gap_only = combined.sort_values("gap_score", ascending=False)
     stale_only = combined.sort_values("staleness", ascending=False)
 
-    random_precision = baseline_random(labels, k=k)
+    rankable_labels = labels[labels["station_id"].isin(combined["station_id"])]
+    random_precision = baseline_random(rankable_labels, k=k)
     rows = [
         ("combined", precision_at_k(combined, labels, k)),
         ("gap only", precision_at_k(gap_only, labels, k)),

@@ -85,6 +85,53 @@ def test_evaluate_reports_every_baseline():
     assert "lift_over_random" in table.columns
 
 
+def test_label_stations_excludes_unknown_disabled_counts():
+    """
+    A null disabled_bikes reading means the field was never reported (this is
+    exactly what Velib' always publishes), not that nothing is broken.
+    Collapsing null into 0 would label every unmeasured station fault-free
+    and manufacture ground truth out of no data at all.
+    """
+    snaps = frame([snap(0, "known", disabled=2), snap(0, "unknown", disabled=None)])
+    labels = validate.label_stations(snaps)
+    assert set(labels["station_id"]) == {"known"}
+
+
+def test_evaluate_scores_random_baseline_only_on_rankable_stations():
+    """
+    rank_stations drops stations below min_bikes, so the ranked methods can
+    never pick them. The random baseline must be scored on that same
+    rankable population, not on every labelled station -- otherwise, if the
+    excluded stations have a different disabled rate than the rankable ones
+    (they do here, deliberately), random draws from an easier or harder pool
+    than the methods it's being compared against, biasing every
+    lift_over_random.
+    """
+    rows = []
+    for m in (0, 10, 20):
+        # 5 rankable stations (bikes=7 >= min_bikes): 3 of 5 disabled -> 0.6.
+        for i in range(5):
+            rows.append(snap(m, f"r{i}", bikes=7, docks=10,
+                              disabled=(3 if i < 3 else 0)))
+        # 5 stations with zero bikes: excluded from rank_stations by
+        # min_bikes. All disabled, a starkly different rate from the
+        # rankable set, so a leak is impossible to miss.
+        for i in range(5):
+            rows.append(snap(m, f"z{i}", bikes=0, docks=10, disabled=5))
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+
+    table = validate.evaluate(snaps, events, {}, k=5)
+    random_row = table[table["method"] == "random"].iloc[0]
+
+    # k=5 equals the size of the rankable population (5 stations), so the
+    # "random" draw is deterministic: it is exactly that population's rate.
+    assert random_row["precision_at_k"] == pytest.approx(0.6)
+    # The full labelled population (10 stations, 8 disabled) would give 0.8
+    # -- confirming the bug this test guards against would actually fire.
+    assert random_row["precision_at_k"] != pytest.approx(0.8)
+
+
 def test_evaluate_lift_is_relative_to_the_random_row():
     rows = []
     for m in range(0, 61, 10):
