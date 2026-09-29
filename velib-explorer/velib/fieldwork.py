@@ -41,7 +41,7 @@ def build_walk(ranked, n_top=10, n_control=10, seed=None):
 
     remainder = ordered.iloc[len(top):]
     take = min(n_control, len(remainder))
-    control = remainder.sample(n=take, random_state=seed) if take else remainder
+    control = remainder.iloc[:0] if take <= 0 else remainder.sample(n=take, random_state=seed)
     control = control.assign(group="control", rank=pd.NA)
 
     combined = pd.concat([top, control], ignore_index=True)

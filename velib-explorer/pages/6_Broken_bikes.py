@@ -108,8 +108,12 @@ else:
             cells[1].metric("Controls with a fault",
                             f"{outcome['control_hit_rate']:.0%}",
                             f"n={outcome['n_control']}")
-            cells[2].metric("Difference", f"{outcome['difference']:+.0%}")
-            if outcome["difference"] <= 0:
+            diff = outcome["difference"]
+            cells[2].metric("Difference", f"{diff:+.0%}" if pd.notna(diff) else "n/a")
+            if pd.isna(diff):
+                st.warning("Not enough stations in one of the two groups were "
+                           "visited to compare them.")
+            elif diff <= 0:
                 st.error("The ranking did no better than picking at random. "
                          "Report that.")
 

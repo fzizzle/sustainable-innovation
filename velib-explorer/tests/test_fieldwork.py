@@ -79,6 +79,23 @@ def test_the_sheet_order_is_shuffled_not_by_rank():
     assert groups != sorted(groups, key=lambda g: g != "top"), "still grouped by rank"
 
 
+def test_zero_controls_produces_zero_controls():
+    """A falsy `take` (0) must not fall through to "take the whole remainder"."""
+    sheet, key = fieldwork.build_walk(ranked(), n_top=10, n_control=0, seed=1)
+    assert (key["group"] == "control").sum() == 0
+    assert (key["group"] == "top").sum() == 10
+    assert len(sheet) == 10
+
+
+def test_small_ranked_frame_does_not_raise():
+    """Fewer stations than n_top + n_control should shrink the groups, not crash."""
+    sheet, key = fieldwork.build_walk(ranked(n=8), n_top=10, n_control=10, seed=1)
+    assert len(key) == 8
+    assert (key["group"] == "top").sum() == 8
+    assert (key["group"] == "control").sum() == 0
+    assert len(sheet) == 8
+
+
 def test_the_walk_is_reproducible_for_a_seed():
     a, _ = fieldwork.build_walk(ranked(), seed=42)
     b, _ = fieldwork.build_walk(ranked(), seed=42)
