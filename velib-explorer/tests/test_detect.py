@@ -1,0 +1,145 @@
+import math
+from datetime import datetime, timedelta, timezone
+
+import pandas as pd
+import pytest
+
+from velib import detect, feeds, rentals
+
+T0 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
+
+
+def snap(offset_min, bikes, docks, capacity=20, station="1",
+         disabled=None, renting=True, reported_offset=None):
+    ts = T0 + timedelta(minutes=offset_min)
+    reported = ts if reported_offset is None else T0 + timedelta(minutes=reported_offset)
+    return {
+        "ts": pd.Timestamp(ts), "city": "lyon", "station_id": station,
+        "station_name": f"S{station}", "lat": 45.7, "lon": 4.8,
+        "capacity": capacity, "mechanical": bikes, "ebike": 0, "bikes": bikes,
+        "docks_free": docks, "disabled_bikes": disabled, "disabled_docks": None,
+        "is_installed": True, "is_renting": renting, "is_returning": True,
+        "last_reported": pd.Timestamp(reported),
+    }
+
+
+def frame(rows):
+    return pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+
+
+def test_staleness_rises_with_idle_time():
+    rates = {("1", 8): 6.0}    # 6 rentals/hour = one every 10 minutes
+    low = detect.staleness_score(5, "1", 8, rates)
+    high = detect.staleness_score(120, "1", 8, rates)
+    assert 0 <= low < high <= 1
+
+
+def test_staleness_matches_the_poisson_formula():
+    """1 - exp(-mu * t). At 6/hour for 60 minutes: 1 - e^-6."""
+    rates = {("1", 8): 6.0}
+    assert detect.staleness_score(60, "1", 8, rates) == pytest.approx(1 - math.exp(-6))
+
+
+def test_staleness_is_zero_where_there_is_no_demand():
+    """A station nobody uses is not suspicious just because nobody used it."""
+    assert detect.staleness_score(600, "1", 3, {("1", 3): 0.0}) == 0.0
+    assert detect.staleness_score(600, "unknown", 8, {}) == 0.0
+
+
+def test_dock_gap_is_capacity_minus_bikes_minus_free_docks():
+    gaps = detect.dock_gap(frame([snap(0, 7, 10, capacity=20)]))
+    assert gaps.iloc[0] == 3
+
+
+def test_negative_gap_is_preserved_for_flagging_not_clipped():
+    gaps = detect.dock_gap(frame([snap(0, 15, 10, capacity=20)]))
+    assert gaps.iloc[0] == -5
+
+
+def test_spells_measure_time_since_the_last_rental():
+    events = rentals.infer_events(frame([
+        snap(0, 7, 13), snap(10, 6, 14),      # rental at t=10
+        snap(20, 6, 14), snap(30, 6, 14),     # idle since
+    ]))
+    out = detect.spells(events).set_index("station_id")
+    assert out.loc["1", "idle_minutes"] == pytest.approx(20.0)
+
+
+def test_a_station_that_just_rented_has_no_spell():
+    events = rentals.infer_events(frame([snap(0, 7, 13), snap(10, 6, 14)]))
+    out = detect.spells(events).set_index("station_id")
+    assert out.loc["1", "idle_minutes"] == pytest.approx(0.0)
+
+
+def test_ranking_puts_the_idle_busy_station_above_the_quiet_one():
+    rows = []
+    for m in range(0, 61, 10):
+        rows.append(snap(m, 7, 13, station="busy_idle"))   # never rents
+        rows.append(snap(m, 7, 13, station="quiet"))       # also never rents
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+    rates = {("busy_idle", 8): 12.0, ("quiet", 8): 0.05}
+    ranked = detect.rank_stations(snaps, events, rates)
+    assert ranked.iloc[0]["station_id"] == "busy_idle"
+
+
+def test_ranking_never_reads_the_disabled_labels():
+    """
+    The labels are the test set. If the scorer touches them the whole validation
+    is meaningless, so prove the ranking is identical with them removed.
+    """
+    rows = []
+    for m in range(0, 61, 10):
+        rows.append(snap(m, 7, 13, station="a", disabled=9))
+        rows.append(snap(m, 5, 15, station="b", disabled=0))
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+    rates = {("a", 8): 6.0, ("b", 8): 6.0}
+    with_labels = detect.rank_stations(snaps, events, rates)
+
+    blinded = snaps.copy()
+    blinded["disabled_bikes"] = pd.NA
+    blinded["disabled_docks"] = pd.NA
+    without = detect.rank_stations(blinded, events, rates)
+
+    pd.testing.assert_frame_equal(
+        with_labels.drop(columns=["flags"]).reset_index(drop=True),
+        without.drop(columns=["flags"]).reset_index(drop=True))
+
+
+def test_stations_below_min_bikes_are_excluded():
+    """An empty station cannot be hiding a broken bike."""
+    rows = [snap(m, 0, 20, station="empty") for m in range(0, 61, 10)]
+    snaps = frame(rows)
+    ranked = detect.rank_stations(snaps, rentals.infer_events(snaps),
+                                  {("empty", 8): 6.0}, min_bikes=1)
+    assert "empty" not in set(ranked["station_id"])
+
+
+def test_weight_shifts_the_ranking_between_the_two_signals():
+    rows = []
+    for m in range(0, 61, 10):
+        # gap_only: big dock gap, but nobody wants a bike here
+        rows.append(snap(m, 4, 6, capacity=20, station="gap_only"))
+        # stale_only: no gap at all, but busy and idle
+        rows.append(snap(m, 8, 12, capacity=20, station="stale_only"))
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+    rates = {("gap_only", 8): 0.01, ("stale_only", 8): 12.0}
+    gap_heavy = detect.rank_stations(snaps, events, rates, weight_gap=1.0)
+    stale_heavy = detect.rank_stations(snaps, events, rates, weight_gap=0.0)
+    assert gap_heavy.iloc[0]["station_id"] == "gap_only"
+    assert stale_heavy.iloc[0]["station_id"] == "stale_only"
+
+
+def test_negative_gap_is_flagged_as_a_data_error():
+    rows = [snap(m, 15, 10, capacity=20, station="bad") for m in range(0, 31, 10)]
+    snaps = frame(rows)
+    ranked = detect.rank_stations(snaps, rentals.infer_events(snaps),
+                                  {("bad", 8): 6.0})
+    assert "negative_gap" in ranked.set_index("station_id").loc["bad", "flags"]
+
+
+def test_empty_input_returns_the_ranking_schema():
+    out = detect.rank_stations(frame([]), rentals.infer_events(frame([])), {})
+    assert list(out.columns) == list(detect.RANKING_COLUMNS)
