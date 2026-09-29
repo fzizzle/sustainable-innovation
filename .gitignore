@@ -14,3 +14,6 @@ __pycache__/
 # stray duplicate Kaggle downloads
 velib_concat.parquet*
 *.parquet
+
+# SDD scratch workspace
+.superpowers/
