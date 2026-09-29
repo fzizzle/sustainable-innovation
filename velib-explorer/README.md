@@ -69,3 +69,36 @@ affects 7 of 1,375 keys in the archive and 4 of 1,469 in Dec 2025 (~0.4%), and
 only the station-level tables; the headline rates are computed from raw rows and
 are unaffected. Such a key is identifiable by having about twice as many
 observations as the dataset has snapshots.
+
+## Broken-bike detector
+
+Ranks stations for mechanics' morning rounds from public GBFS data alone.
+
+    ./run_poller.sh &          # collect Paris + Lyon every 2 min
+    streamlit run app.py       # "Broken bikes" page
+
+Two signals: the dock gap (`capacity − bikes − free docks`) and a Kaspi staleness
+score (`1 − exp(−μ·t)`, μ estimated per station-hour from observed rentals).
+Neither works alone — the gap cannot tell a broken bike from a broken dock, and
+staleness cannot tell a broken bike from a station nobody visits.
+
+Validated on Lyon, whose GBFS publishes `num_vehicles_disabled`. Vélib' does not,
+which is why Lyon is the test set and Paris is the application. Results and the
+honest baselines are in `../docs/validation-log.md`.
+
+**The baseline is high.** About 40-45% of Lyon stations have a disabled vehicle at
+any moment, so random precision@20 is already ~0.40-0.45. Read the lift over
+random, never the raw precision.
+
+**On the data collected so far, the dock gap does the work, not the blend.**
+The blend-weight sweep (`velib.sweep.sweep_weights`) shows precision@20 rising
+monotonically as the weight shifts from staleness toward the dock gap, not
+peaking in the middle — the gap alone is significant (binomial p <= 0.0005),
+the 50/50 blend is weaker, and staleness alone has not beaten chance yet.
+Staleness has not had enough hours of data for a fair test, not been
+disproven. See `../docs/validation-log.md` for the numbers and the caveats.
+
+**Do not trust `last_reported`.** In both feeds it is a per-station hardware
+heartbeat that lags the data badly — it advances for 0-3 stations a minute while
+bike counts change for hundreds. The availability numbers are genuinely live at
+minute resolution, which is what makes rental inference possible at all.

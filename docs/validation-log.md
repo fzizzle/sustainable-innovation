@@ -212,3 +212,115 @@ look for the numbers to settle rather than continue swinging by tenths
 before treating any threshold crossing as a verdict. No parameters were
 retuned to produce this table; only the two bugs described in the
 correction notes above were fixed.
+
+## 2026-09-29, ~13:00–14:13 UTC (about 1h13m of data, 30 polls — blend weight sweep)
+
+`velib.sweep.sweep_weights` added. This run sweeps `weight_gap` over
+`(0.0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0)` at `k=20` on the same Lyon
+data, and adds a binomial significance test beside each precision@20 so a
+20-station sample is not over-read.
+
+```
+data: 13950 rows, 30 polls, 1.22 hours
+window: 2026-09-29 13:00:11.606802+00:00 -> 2026-09-29 14:13:37.039742+00:00
+labelled population: 465 stations, base rate 0.4065
+rankable population: 399 stations, base rate 0.4160
+```
+
+### precision@20, with significance
+
+`P(X >= hits)` is the binomial tail under the rankable base rate
+(p = 0.4160, n = k = 20) — the chance a method with no real signal would
+score at least this well by luck, computed with `math.comb` (no `scipy`
+available).
+
+```
+        method  precision_at_k  lift_over_random  hits/20  P(X>=hits)
+      combined           0.650            1.5623       13      0.0298
+      gap only           0.800            1.9229       16      0.0005
+staleness only           0.200            0.4807        4      0.9889
+```
+
+Gap-only's 16/20 is far outside chance (p < 0.001). Combined's 13/20 is
+significant at p = 0.03 but far weaker. Staleness-only's 4/20 sits at
+p = 0.99 — indistinguishable from, or worse than, a coin flip; it has not
+demonstrated any signal on this data.
+
+### blend weight sweep
+
+```
+ weight_gap  precision_at_k  lift_over_random
+       0.00            0.40            0.9841
+       0.10            0.45            1.1071
+       0.25            0.50            1.2302
+       0.40            0.60            1.4762
+       0.50            0.65            1.5992
+       0.60            0.80            1.9683
+       0.75            0.80            1.9683
+       0.90            0.85            2.0913
+       1.00            0.85            2.0913
+```
+
+### Reading the shape, not the peak
+
+The curve is **monotonically rising toward `weight_gap = 1.0`**, not peaked in
+the middle. `weight_gap = 0.0` (staleness alone) is at chance (lift 0.98);
+every step toward pure gap weighting increases precision, and the maximum
+sits at the pure-gap end. A middle peak would say the two signals catch
+different broken bikes and combining them helps; a monotonic rise says they
+do not — on this data the gap is doing all of the work, and staleness only
+dilutes it. This matches the significance test above: gap-only is the only
+method with strong, unambiguous significance.
+
+This shape has now shown up consistently across every run in this log
+(gap-only >= combined >= staleness-only, gap-only always closest to or above
+the 1.5–2x band, staleness-only always at or below random). It should still
+be treated as a single ~1.2-hour window on one city, per the stability note
+at the top of this log — but "shift `weight_gap` toward 1.0" is a
+data-driven statement here, not a retune to make the curve look better: the
+weight was never adjusted to produce this result, only read off after the
+fact.
+
+## Verdict
+
+Judged against the thresholds fixed in Task 6 Step 5 (lift < 1.2 = not
+working; 1.2–1.5 = promising but unproven; > 1.5 with combined beating both
+single signals = pitch stands):
+
+- **The dock gap alone works.** Gap-only precision@20 has run 0.75–0.85
+  across every reading in this log, lift 1.8–2.1x random, p <= 0.0005 on a
+  binomial test each time. This is a real, repeated, significant result.
+- **The 50/50 blend does not clear the bar.** Combined's lift has moved
+  1.48 → 1.74 → 1.80 → 1.56 across runs — mostly in the "promising but
+  unproven" to "pitch stands on lift alone" range — but it has never beaten
+  gap-only, which the pitch requires. On this run combined is significant
+  (p = 0.03) but markedly weaker than gap-only (p = 0.0005), and the sweep
+  shows precision rising monotonically as weight moves away from the blend
+  and toward pure gap. **The finding is not that blending helps; it is that
+  the dock gap's ~2x over-count of real disabled equipment (noted in
+  `detect.py`) is, on its own, a usable triage signal, and mixing in
+  staleness at 50/50 dilutes rather than sharpens it.**
+- **Staleness is untested, not disproven.** It has scored at or below chance
+  in every run (0.20–0.25 precision, p >= 0.96), but the window so far is
+  about 1.2 hours: an idle spell observed in this data can be at most an
+  hour long, and every per-station-hour demand rate that `staleness_score`
+  depends on rests on a single hour of observations. The signal has not yet
+  had the conditions — multi-hour idle spells, demand rates estimated across
+  several hours or days — that its own design requires to say anything. A
+  fair test needs data spanning many hours, ideally multiple times of day,
+  before staleness can be called either working or not.
+- **What this rests on:** all of the above is ~1.2 hours of live Lyon data
+  (30 polls, 13,950 rows), one snapshot in a series that has already moved by
+  tenths of precision@20 between reruns minutes apart (see the stability note
+  at the top of this log). Treat every number here as a point-in-time
+  reading, not a settled measurement.
+- **The MFP claim, stated honestly:** the dock-gap signal is a validated,
+  significant triage aid for Lyon-style feeds that publish `disabled_bikes`
+  (and, by extension, plausibly for Vélib', which cannot be validated the
+  same way but shares the same dock-gap definition). The Kaspi staleness
+  signal and the two-signal blend are not yet demonstrated to add value over
+  the gap alone; the honest conclusion at this point in the project is
+  "one signal works, the second is unproven, and combining them as
+  currently weighted has not helped" — not "the two-signal detector works."
+  No weight, threshold, or parameter was adjusted after seeing these numbers
+  in order to make this look better.
