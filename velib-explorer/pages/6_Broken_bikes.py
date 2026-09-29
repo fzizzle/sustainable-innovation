@@ -11,7 +11,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from velib import detect, rentals, ui, validate  # noqa: E402
+from velib import detect, fieldwork, rentals, ui, validate  # noqa: E402
 
 st.set_page_config(page_title="Broken bikes", page_icon="🔧", layout="wide")
 st.title("Broken bikes — the morning round")
@@ -70,6 +70,49 @@ st.download_button("Download the round as CSV",
                    ranked.head(top_k).to_csv(index=False).encode(),
                    file_name=f"morning-round-{city}.csv", mime="text/csv")
 
+st.divider()
+st.subheader("Field-walk pack")
+st.caption(
+    "Paris publishes no disabled counts, so the only ground truth is walking to "
+    "a station and trying to rent the bikes. This builds a blind test: the top "
+    "ranked stations mixed with random controls, shuffled, with no scores on the "
+    "sheet. Keep the key closed until the results are entered."
+)
+pack = st.columns(3)
+n_top = pack[0].number_input("Ranked stations", 3, 30, 10, key="walk_top")
+n_control = pack[1].number_input("Random controls", 3, 30, 10, key="walk_control")
+seed = pack[2].number_input("Seed", 0, 9999, 1, key="walk_seed")
+
+sheet, key = fieldwork.build_walk(ranked, n_top=int(n_top),
+                                  n_control=int(n_control), seed=int(seed))
+if sheet.empty:
+    st.info("No ranked stations yet.")
+else:
+    left, right = st.columns(2)
+    left.download_button("Field sheet (take this)",
+                         sheet.to_csv(index=False).encode(),
+                         file_name=f"walk-sheet-{city}.csv", mime="text/csv")
+    right.download_button("Key (do not open until after the walk)",
+                          key.to_csv(index=False).encode(),
+                          file_name=f"walk-key-{city}.csv", mime="text/csv")
+    st.dataframe(sheet, width="stretch", hide_index=True, height=300)
+
+    with st.expander("Enter results and score the walk"):
+        uploaded = st.file_uploader("Completed field sheet (CSV)", type="csv")
+        if uploaded is not None:
+            outcome = fieldwork.score_walk(pd.read_csv(uploaded), key)
+            cells = st.columns(3)
+            cells[0].metric("Ranked stations with a fault",
+                            f"{outcome['top_hit_rate']:.0%}",
+                            f"n={outcome['n_top']}")
+            cells[1].metric("Controls with a fault",
+                            f"{outcome['control_hit_rate']:.0%}",
+                            f"n={outcome['n_control']}")
+            cells[2].metric("Difference", f"{outcome['difference']:+.0%}")
+            if outcome["difference"] <= 0:
+                st.error("The ranking did no better than picking at random. "
+                         "Report that.")
+
 mappable = ranked.head(top_k).dropna(subset=["lat", "lon"]).copy()
 if not mappable.empty:
     ceiling = max(float(mappable["score"].max()), 1e-6)
@@ -98,36 +141,48 @@ if city != "lyon":
             "`num_vehicles_disabled`, to see whether the method works at all — "
             "Lyon is the only place this method can be tested.")
 else:
-    labels = validate.label_stations(snapshots)
-    base = labels["has_disabled"].mean() * 100
-    st.caption(
-        f"{base:.0f}% of Lyon stations currently have at least one disabled "
-        f"vehicle, so a random pick of {top_k} already scores about "
-        f"{base/100:.2f}. The detector has to beat that, not zero."
-    )
     table = validate.evaluate(snapshots, events, rates, k=int(top_k),
                               weight_gap=weight_gap, min_bikes=min_bikes)
+    random_row = table.loc[table["method"] == "random", "precision_at_k"]
+    base = (float(random_row.iloc[0]) * 100
+            if len(random_row) and pd.notna(random_row.iloc[0]) else float("nan"))
+    if pd.notna(base):
+        st.caption(
+            f"{base:.0f}% of the stations the detector can actually rank "
+            f"(those with at least {min_bikes} bike, {top_k} picked at random "
+            "from that same rankable pool) currently have a disabled vehicle, "
+            f"so random already scores about {base/100:.2f} there. The "
+            "detector has to beat that, not zero."
+        )
+    else:
+        st.caption("Not enough rankable, labelled Lyon stations to compute a "
+                   "random baseline.")
     st.dataframe(table.round(3), width="stretch", hide_index=True)
 
     fig = px.bar(table, x="method", y="precision_at_k", text_auto=".2f",
                  color="method", labels={"precision_at_k": f"precision@{top_k}",
                                          "method": ""})
-    fig.add_hline(y=base / 100, line_dash="dash",
-                  annotation_text="random baseline")
+    if pd.notna(base):
+        fig.add_hline(y=base / 100, line_dash="dash",
+                      annotation_text="random baseline (rankable pool)")
     fig.update_layout(height=380, showlegend=False)
     st.plotly_chart(fig, width="stretch")
 
     combined = table.loc[table["method"] == "combined", "lift_over_random"]
-    if len(combined) and pd.notna(combined.iloc[0]):
-        lift = float(combined.iloc[0])
-        if lift < 1.2:
-            st.error(f"Lift {lift:.2f}. The detector is not beating chance. "
-                     "The honest finding is that the public feed is too coarse.")
-        elif lift < 1.5:
-            st.warning(f"Lift {lift:.2f}. Promising, but collect more data "
-                       "before claiming anything.")
-        else:
-            st.success(f"Lift {lift:.2f} over random.")
+    lift = (float(combined.iloc[0])
+            if len(combined) and pd.notna(combined.iloc[0]) else None)
+    if lift is None:
+        st.warning("Not enough data to score the ranking yet — the rankable "
+                   "population is too small, or has no known disabled-vehicle "
+                   "labels.")
+    elif lift < 1.2:
+        st.error(f"Lift {lift:.2f}. The detector is not beating chance. "
+                 "The honest finding is that the public feed is too coarse.")
+    elif lift < 1.5:
+        st.warning(f"Lift {lift:.2f}. Promising, but collect more data "
+                   "before claiming anything.")
+    else:
+        st.success(f"Lift {lift:.2f} over random.")
 
 st.divider()
 st.caption(
