@@ -1887,10 +1887,16 @@ def evaluate(snapshots, events, rates, k=20, **kwargs):
     combined = detect.rank_stations(snapshots, events, rates,
                                     weight_gap=kwargs.pop("weight_gap", 0.5),
                                     **kwargs)
-    gap_only = detect.rank_stations(snapshots, events, rates, weight_gap=1.0,
-                                    **kwargs)
-    stale_only = detect.rank_stations(snapshots, events, rates, weight_gap=0.0,
-                                      **kwargs)
+
+    # The single-signal baselines rank on the raw component columns rather than
+    # on rank_stations(weight_gap=1.0 / 0.0). Those would not isolate anything:
+    # score = blended * suspect_bikes, and suspect_bikes = bikes + gap_positive,
+    # so gap magnitude leaks into the staleness-only ranking (measured
+    # corr(gap_positive, suspect_bikes) = 0.27 on live Lyon data). A baseline
+    # secretly carrying the other signal inflates itself and compresses the very
+    # difference this comparison exists to measure.
+    gap_only = combined.sort_values("gap_score", ascending=False)
+    stale_only = combined.sort_values("staleness", ascending=False)
 
     random_precision = baseline_random(labels, k=k)
     rows = [
