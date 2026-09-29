@@ -1,0 +1,115 @@
+from datetime import datetime, timedelta, timezone
+
+import pandas as pd
+import pytest
+
+from velib import feeds, rentals
+
+T0 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
+
+
+def snap(offset_min, bikes, docks, mech=None, ebike=None, reported=None,
+         station="1", capacity=20, renting=True):
+    ts = T0 + timedelta(minutes=offset_min)
+    return {
+        "ts": pd.Timestamp(ts), "city": "lyon", "station_id": station,
+        "station_name": "S", "lat": 45.7, "lon": 4.8, "capacity": capacity,
+        "mechanical": mech if mech is not None else bikes,
+        "ebike": ebike if ebike is not None else 0,
+        "bikes": bikes, "docks_free": docks,
+        "disabled_bikes": 0, "disabled_docks": 0,
+        "is_installed": True, "is_renting": renting, "is_returning": True,
+        "last_reported": pd.Timestamp(ts if reported is None
+                                      else T0 + timedelta(minutes=reported)),
+    }
+
+
+def frame(rows):
+    return pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+
+
+def test_a_departure_is_bikes_down_and_docks_up():
+    events = rentals.infer_events(frame([snap(0, 7, 13), snap(2, 6, 14)]))
+    assert len(events) == 1
+    row = events.iloc[0]
+    assert row["rentals"] == 1
+    assert row["returns"] == 0
+    assert row["kind"] == rentals.KIND_CLEAN
+    assert row["minutes"] == pytest.approx(2.0)
+
+
+def test_a_return_is_bikes_up_and_docks_down():
+    events = rentals.infer_events(frame([snap(0, 7, 13), snap(2, 8, 12)]))
+    assert events.iloc[0]["returns"] == 1
+    assert events.iloc[0]["rentals"] == 0
+
+
+def test_no_change_is_a_clean_interval_with_no_rentals():
+    """This is the interval that matters: it is the evidence of staleness."""
+    events = rentals.infer_events(frame([snap(0, 7, 13), snap(2, 7, 13)]))
+    assert events.iloc[0]["kind"] == rentals.KIND_CLEAN
+    assert events.iloc[0]["rentals"] == 0
+    assert events.iloc[0]["bikes_start"] == 7
+
+
+def test_a_van_drop_is_ambiguous_not_a_return():
+    """Bikes and docks both moving the same way is not a user; exclude it."""
+    events = rentals.infer_events(frame([snap(0, 7, 13), snap(2, 12, 13)]))
+    assert events.iloc[0]["kind"] == rentals.KIND_AMBIGUOUS
+
+
+def test_a_capacity_change_is_ambiguous():
+    events = rentals.infer_events(
+        frame([snap(0, 7, 13, capacity=20), snap(2, 7, 18, capacity=25)]))
+    assert events.iloc[0]["kind"] == rentals.KIND_AMBIGUOUS
+
+
+def test_unchanged_last_reported_is_still_clean_by_default():
+    """
+    last_reported is a hardware heartbeat, not a freshness marker. Measured over a
+    12-minute probe: it advances for 0-3 stations per minute while bike counts
+    change for 165-319. Treating an unmoved stamp as 'no data' would discard
+    almost every interval, so the default must NOT gate on it.
+    """
+    events = rentals.infer_events(
+        frame([snap(0, 7, 13, reported=0), snap(2, 7, 13, reported=0)]))
+    assert events.iloc[0]["kind"] == rentals.KIND_CLEAN
+
+
+def test_freshness_gating_is_available_but_opt_in():
+    """Kept for a feed that genuinely freezes; never on by default."""
+    events = rentals.infer_events(
+        frame([snap(0, 7, 13, reported=0), snap(2, 7, 13, reported=0)]),
+        require_fresh=True)
+    assert events.iloc[0]["kind"] == rentals.KIND_STALE
+
+
+def test_a_non_renting_station_is_ambiguous():
+    events = rentals.infer_events(
+        frame([snap(0, 7, 13), snap(2, 7, 13, renting=False)]))
+    assert events.iloc[0]["kind"] == rentals.KIND_AMBIGUOUS
+
+
+def test_multiple_stations_do_not_cross_contaminate():
+    events = rentals.infer_events(frame([
+        snap(0, 7, 13, station="1"), snap(0, 3, 17, station="2"),
+        snap(2, 6, 14, station="1"), snap(2, 3, 17, station="2"),
+    ]))
+    by_station = events.set_index("station_id")
+    assert by_station.loc["1", "rentals"] == 1
+    assert by_station.loc["2", "rentals"] == 0
+
+
+def test_a_long_gap_is_still_one_interval_with_its_real_duration():
+    """The poller stopped for an hour. The interval is an hour, not two minutes."""
+    events = rentals.infer_events(frame([snap(0, 7, 13), snap(60, 6, 14)]))
+    assert events.iloc[0]["minutes"] == pytest.approx(60.0)
+
+
+def test_single_snapshot_yields_no_events():
+    assert rentals.infer_events(frame([snap(0, 7, 13)])).empty
+
+
+def test_empty_input_returns_the_event_schema():
+    out = rentals.infer_events(frame([]))
+    assert list(out.columns) == list(rentals.EVENT_COLUMNS)

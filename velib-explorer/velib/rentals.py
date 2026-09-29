@@ -1,0 +1,89 @@
+"""
+Turn consecutive station snapshots into rental events and exposure windows.
+
+The inference is deliberately conservative. A user taking a bike moves bikes down
+by one and docks up by one; anything else — a rebalancing van, a capacity change,
+a dock going out of service, a station that stopped renting — is marked ambiguous
+and contributes no exposure. Counting an ambiguous interval as 'no rental' would
+manufacture exactly the evidence the detector looks for.
+
+One thing this deliberately does NOT do: gate on last_reported. That field is a
+per-station hardware heartbeat, not a data-freshness marker, and it lags badly —
+measured over a 12-minute probe it advanced for 0-3 stations per minute while the
+bike counts changed for 165-319 Paris and 84-133 Lyon stations. The availability
+numbers are genuinely live at minute resolution; gating on the heartbeat would
+throw nearly all of them away. require_fresh exists for a feed that truly
+freezes, and defaults off.
+"""
+
+import pandas as pd
+
+KIND_CLEAN = "clean"
+KIND_AMBIGUOUS = "ambiguous"
+KIND_STALE = "stale"
+
+EVENT_COLUMNS = (
+    "station_id", "city", "t_start", "t_end", "minutes",
+    "rentals", "returns", "kind",
+    "bikes_start", "mechanical_start", "ebike_start",
+)
+
+
+def infer_events(snapshots, require_fresh=False):
+    """
+    One row per consecutive pair of snapshots per station.
+
+    require_fresh: when True, a pair whose last_reported did not advance is marked
+    stale. Defaults OFF, because last_reported is a heartbeat rather than a
+    freshness marker and turning this on discards nearly every usable interval.
+    Turn it on only for a feed you have shown to be genuinely frozen.
+    """
+    if snapshots.empty:
+        return pd.DataFrame(columns=list(EVENT_COLUMNS))
+
+    frame = snapshots.sort_values(["station_id", "ts"]).copy()
+    grouped = frame.groupby("station_id", sort=False)
+
+    previous = {column: grouped[column].shift(1) for column in
+                ("ts", "bikes", "docks_free", "capacity", "mechanical", "ebike",
+                 "last_reported", "is_renting")}
+
+    out = pd.DataFrame({
+        "station_id": frame["station_id"],
+        "city": frame["city"],
+        "t_start": previous["ts"],
+        "t_end": frame["ts"],
+        "bikes_start": previous["bikes"],
+        "mechanical_start": previous["mechanical"],
+        "ebike_start": previous["ebike"],
+    })
+    out["minutes"] = (out["t_end"] - out["t_start"]).dt.total_seconds() / 60.0
+
+    delta_bikes = frame["bikes"] - previous["bikes"]
+    delta_docks = frame["docks_free"] - previous["docks_free"]
+    capacity_changed = frame["capacity"] != previous["capacity"]
+    stopped_renting = ~(frame["is_renting"].astype(bool)
+                        & previous["is_renting"].astype(bool))
+
+    # A user swap conserves total docks: one fewer bike is one more free dock.
+    conserved = (delta_bikes + delta_docks) == 0
+
+    out["rentals"] = (-delta_bikes).clip(lower=0)
+    out["returns"] = delta_bikes.clip(lower=0)
+
+    kind = pd.Series(KIND_CLEAN, index=frame.index, dtype="object")
+    kind = kind.mask(~conserved | capacity_changed | stopped_renting, KIND_AMBIGUOUS)
+    if require_fresh:
+        unchanged = frame["last_reported"] == previous["last_reported"]
+        both_known = frame["last_reported"].notna() & previous["last_reported"].notna()
+        kind = kind.mask(both_known & unchanged & (kind == KIND_CLEAN), KIND_STALE)
+    out["kind"] = kind
+
+    # An ambiguous interval teaches us nothing about demand.
+    out.loc[out["kind"] != KIND_CLEAN, ["rentals", "returns"]] = 0
+
+    out = out[out["t_start"].notna()]
+    for column in ("rentals", "returns", "bikes_start", "mechanical_start",
+                   "ebike_start"):
+        out[column] = out[column].astype("Int32")
+    return out[list(EVENT_COLUMNS)].reset_index(drop=True)
