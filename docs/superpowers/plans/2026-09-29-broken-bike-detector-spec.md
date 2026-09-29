@@ -140,6 +140,24 @@ disabled vehicle, so **random precision@20 is already ~0.45**. A combined score
 that scores 0.5 has demonstrated nothing. State this prominently — the baseline
 being high is the most likely way this idea quietly fails.
 
+## Paris validation: the walk
+
+Lyon proves the method where labels exist. Paris is where it would be used and has
+no labels, so the ground truth is a person trying to rent the bikes. The project's
+own MFP definition for this idea is "precision@20 on Lyon **and hit rate at the top
+Paris stations**", and the test is the top 10 ranked stations against 10 random
+controls.
+
+**The walkers must be blinded.** The vault protocol says to note the dock gap and
+score for each station before leaving; that cannot go on the sheet the walkers
+carry, because someone who knows which station is supposed to be broken will look
+harder at it and produce the result the test exists to earn. Scores go in a key
+file opened only when results are entered.
+
+The comparison that matters is the *difference* between the ranked group and the
+controls, not the absolute hit rate. A ranked hit rate of 70% means nothing if the
+controls also score 70%.
+
 ## Explicitly out of scope
 
 - Idea 5 (reporter trust scores) and Idea 6 (fix at the station). They chain with

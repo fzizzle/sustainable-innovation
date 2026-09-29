@@ -2350,6 +2350,362 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 ---
 
+### Task 9: The field-walk pack — blind Paris validation
+
+Lyon proves the method against published labels. Paris is where it would actually
+be used, and Paris has no labels, so the only ground truth is a person walking to
+a station and trying to rent the bikes. The vault's MFP definition for this idea
+is "precision@20 on Lyon **and hit rate at the top Paris stations**" — Task 6
+delivers the first half, this task delivers the second.
+
+**A correction to the walk protocol, and why.** The vault note says: *"Before
+leaving, note the dock gap and idea 4 score for each station on the route."* Do
+not put those on the sheet the walkers carry. The test compares the top 10
+ranked stations against 10 random controls; a walker who knows which is which
+will look harder at the ranked ones and find more faults there, which is exactly
+the result the test is supposed to earn. The scores go in a key file that stays
+closed until the results are entered. The pre-walk values are still recorded —
+just not visible in the field.
+
+**Files:**
+- Create: `velib-explorer/velib/fieldwork.py`
+- Create: `velib-explorer/tests/test_fieldwork.py`
+- Modify: `velib-explorer/pages/6_Broken_bikes.py` (add the pack download)
+
+**Interfaces:**
+- Consumes: `detect.rank_stations(...)` output
+- Produces:
+  - `SHEET_COLUMNS: tuple[str, ...]` — the blind field sheet, matching the vault's shared-sheet columns
+  - `build_walk(ranked, n_top=10, n_control=10, seed=None) -> tuple[pandas.DataFrame, pandas.DataFrame]` returning `(sheet, key)`
+  - `score_walk(results: pandas.DataFrame, key: pandas.DataFrame) -> dict`
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+# velib-explorer/tests/test_fieldwork.py
+import pandas as pd
+import pytest
+
+from velib import fieldwork
+
+
+def ranked(n=40):
+    return pd.DataFrame({
+        "station_id": [f"S{i:03d}" for i in range(n)],
+        "city": "paris",
+        "station_name": [f"Station {i}" for i in range(n)],
+        "lat": [48.85 + i / 1000 for i in range(n)],
+        "lon": [2.34 + i / 1000 for i in range(n)],
+        "bikes": [10] * n,
+        "capacity": [20] * n,
+        "gap": list(range(n, 0, -1)),
+        "idle_minutes": [30.0] * n,
+        "staleness": [0.5] * n,
+        "gap_score": [0.5] * n,
+        "score": [float(n - i) for i in range(n)],
+        "suspect_bikes": [10.0] * n,
+        "flags": [""] * n,
+    })
+
+
+def test_walk_has_the_requested_number_of_each_group():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=10, n_control=10, seed=1)
+    assert len(sheet) == 20
+    assert (key["group"] == "top").sum() == 10
+    assert (key["group"] == "control").sum() == 10
+
+
+def test_the_field_sheet_does_not_reveal_the_group():
+    """
+    Blinding is the point. A walker who knows which stations are ranked will look
+    harder at them and manufacture the result the test is meant to earn.
+    """
+    sheet, key = fieldwork.build_walk(ranked(), seed=1)
+    leaks = {"group", "score", "gap", "staleness", "gap_score", "rank",
+             "suspect_bikes", "idle_minutes"}
+    assert not (leaks & set(sheet.columns)), f"sheet leaks: {leaks & set(sheet.columns)}"
+
+
+def test_the_key_retains_the_pre_walk_values():
+    """The vault protocol wants gap and score recorded before leaving; they live
+    here rather than on the sheet."""
+    sheet, key = fieldwork.build_walk(ranked(), seed=1)
+    for column in ("walk_id", "station_id", "group", "score", "gap"):
+        assert column in key.columns
+
+
+def test_the_sheet_carries_the_vault_shared_sheet_columns():
+    sheet, _ = fieldwork.build_walk(ranked(), seed=1)
+    for column in ("station_code", "time", "bike_number", "type",
+                   "saddle_reversed", "rentable", "fault_found",
+                   "wheel_damage_front", "wheel_damage_rear", "photo_link"):
+        assert column in sheet.columns
+
+
+def test_controls_are_never_drawn_from_the_top_group():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=10, n_control=10, seed=3)
+    top = set(key[key["group"] == "top"]["station_id"])
+    control = set(key[key["group"] == "control"]["station_id"])
+    assert not (top & control)
+
+
+def test_the_top_group_really_is_the_highest_scoring():
+    _, key = fieldwork.build_walk(ranked(), n_top=5, n_control=5, seed=1)
+    top = key[key["group"] == "top"]
+    assert set(top["station_id"]) == {f"S{i:03d}" for i in range(5)}
+
+
+def test_the_sheet_order_is_shuffled_not_by_rank():
+    """If the sheet is in score order the blinding is cosmetic."""
+    sheet, key = fieldwork.build_walk(ranked(), n_top=10, n_control=10, seed=7)
+    order = sheet["walk_id"].tolist()
+    lookup = key.set_index("walk_id")["group"].to_dict()
+    groups = [lookup[w] for w in order]
+    assert groups != sorted(groups, key=lambda g: g != "top"), "still grouped by rank"
+
+
+def test_the_walk_is_reproducible_for_a_seed():
+    a, _ = fieldwork.build_walk(ranked(), seed=42)
+    b, _ = fieldwork.build_walk(ranked(), seed=42)
+    pd.testing.assert_frame_equal(a, b)
+
+
+def test_scoring_computes_hit_rate_per_group():
+    _, key = fieldwork.build_walk(ranked(), n_top=2, n_control=2, seed=1)
+    results = key[["walk_id"]].copy()
+    groups = key.set_index("walk_id")["group"].to_dict()
+    # both top stations faulty, neither control faulty
+    results["fault_found"] = [1 if groups[w] == "top" else 0
+                              for w in results["walk_id"]]
+    out = fieldwork.score_walk(results, key)
+    assert out["top_hit_rate"] == pytest.approx(1.0)
+    assert out["control_hit_rate"] == pytest.approx(0.0)
+    assert out["difference"] == pytest.approx(1.0)
+
+
+def test_scoring_a_null_result_reports_no_difference():
+    """The detector being useless must be expressible, not a crash."""
+    _, key = fieldwork.build_walk(ranked(), n_top=4, n_control=4, seed=1)
+    results = key[["walk_id"]].copy()
+    results["fault_found"] = [1, 0, 1, 0, 1, 0, 1, 0]
+    out = fieldwork.score_walk(results, key)
+    assert out["difference"] == pytest.approx(
+        out["top_hit_rate"] - out["control_hit_rate"])
+    assert out["n_top"] == 4 and out["n_control"] == 4
+
+
+def test_scoring_ignores_rows_with_no_verdict():
+    _, key = fieldwork.build_walk(ranked(), n_top=2, n_control=2, seed=1)
+    results = key[["walk_id"]].copy()
+    results["fault_found"] = [1, None, 0, None]
+    out = fieldwork.score_walk(results, key)
+    assert out["n_top"] + out["n_control"] == 2, "unvisited stations are not zeros"
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `cd velib-explorer && python3 -m pytest tests/test_fieldwork.py -q`
+Expected: `ImportError: cannot import name 'fieldwork'`.
+
+- [ ] **Step 3: Implement `fieldwork.py`**
+
+```python
+# velib-explorer/velib/fieldwork.py
+"""
+Turn a ranking into a blind field test.
+
+Paris publishes no disabled counts, so the only ground truth is someone walking
+to a station and trying to rent the bikes. The test is the top N ranked stations
+against N random controls, and it is worth nothing unless the walker cannot tell
+them apart: knowing which station is "supposed" to be broken changes how hard you
+look. So the sheet carries no scores and is shuffled, and the mapping lives in a
+key file that stays shut until the results are typed up.
+"""
+
+import numpy as np
+import pandas as pd
+
+# The columns of the shared sheet named in the project notes, plus what a walker
+# needs to find the station. Deliberately no score, gap or group.
+SHEET_COLUMNS = (
+    "walk_id", "station_code", "station_name", "lat", "lon",
+    "time", "bike_number", "type", "saddle_reversed", "rentable",
+    "fault_found", "wheel_damage_front", "wheel_damage_rear", "photo_link",
+)
+
+KEY_COLUMNS = ("walk_id", "station_id", "station_name", "group", "rank",
+               "score", "gap", "staleness", "idle_minutes")
+
+
+def build_walk(ranked, n_top=10, n_control=10, seed=None):
+    """
+    Return (sheet, key).
+
+    sheet: blind, shuffled, ready to print and carry.
+    key:   which walk_id was ranked and which was a control, plus the pre-walk
+           scores. Do not open until the results are entered.
+    """
+    if ranked.empty:
+        return (pd.DataFrame(columns=list(SHEET_COLUMNS)),
+                pd.DataFrame(columns=list(KEY_COLUMNS)))
+
+    ordered = ranked.sort_values("score", ascending=False).reset_index(drop=True)
+    top = ordered.head(n_top).assign(group="top", rank=range(1, min(n_top, len(ordered)) + 1))
+
+    remainder = ordered.iloc[len(top):]
+    take = min(n_control, len(remainder))
+    control = remainder.sample(n=take, random_state=seed) if take else remainder
+    control = control.assign(group="control", rank=pd.NA)
+
+    combined = pd.concat([top, control], ignore_index=True)
+    rng = np.random.default_rng(seed)
+    combined = combined.iloc[rng.permutation(len(combined))].reset_index(drop=True)
+    combined["walk_id"] = [f"W{i + 1:02d}" for i in range(len(combined))]
+
+    sheet = pd.DataFrame({
+        "walk_id": combined["walk_id"],
+        "station_code": combined["station_id"],
+        "station_name": combined["station_name"],
+        "lat": combined["lat"],
+        "lon": combined["lon"],
+    })
+    for column in ("time", "bike_number", "type", "saddle_reversed", "rentable",
+                   "fault_found", "wheel_damage_front", "wheel_damage_rear",
+                   "photo_link"):
+        sheet[column] = ""
+    sheet = sheet[list(SHEET_COLUMNS)]
+
+    key = combined[["walk_id", "station_id", "station_name", "group", "rank",
+                    "score", "gap", "staleness", "idle_minutes"]].copy()
+    return sheet, key[list(KEY_COLUMNS)]
+
+
+def score_walk(results, key):
+    """
+    Hit rate at ranked stations against controls.
+
+    results needs walk_id and fault_found (1/0, blank if not visited). A station
+    nobody reached is dropped, not counted as fault-free.
+    """
+    merged = results.merge(key[["walk_id", "group"]], on="walk_id", how="inner")
+    merged = merged[merged["fault_found"].notna()]
+    merged["fault_found"] = merged["fault_found"].astype(float)
+
+    top = merged[merged["group"] == "top"]["fault_found"]
+    control = merged[merged["group"] == "control"]["fault_found"]
+    top_rate = float(top.mean()) if len(top) else float("nan")
+    control_rate = float(control.mean()) if len(control) else float("nan")
+    return {
+        "n_top": int(len(top)),
+        "n_control": int(len(control)),
+        "top_hit_rate": top_rate,
+        "control_hit_rate": control_rate,
+        "difference": top_rate - control_rate,
+    }
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+Run: `cd velib-explorer && python3 -m pytest tests/test_fieldwork.py -q`
+Expected: 11 passed.
+
+- [ ] **Step 5: Add the pack download to the page**
+
+Insert into `velib-explorer/pages/6_Broken_bikes.py`, immediately after the
+existing `st.download_button` for the morning round:
+
+```python
+st.divider()
+st.subheader("Field-walk pack")
+st.caption(
+    "Paris publishes no disabled counts, so the only ground truth is walking to "
+    "a station and trying to rent the bikes. This builds a blind test: the top "
+    "ranked stations mixed with random controls, shuffled, with no scores on the "
+    "sheet. Keep the key closed until the results are entered."
+)
+pack = st.columns(3)
+n_top = pack[0].number_input("Ranked stations", 3, 30, 10, key="walk_top")
+n_control = pack[1].number_input("Random controls", 3, 30, 10, key="walk_control")
+seed = pack[2].number_input("Seed", 0, 9999, 1, key="walk_seed")
+
+sheet, key = fieldwork.build_walk(ranked, n_top=int(n_top),
+                                  n_control=int(n_control), seed=int(seed))
+if sheet.empty:
+    st.info("No ranked stations yet.")
+else:
+    left, right = st.columns(2)
+    left.download_button("Field sheet (take this)",
+                         sheet.to_csv(index=False).encode(),
+                         file_name=f"walk-sheet-{city}.csv", mime="text/csv")
+    right.download_button("Key (do not open until after the walk)",
+                          key.to_csv(index=False).encode(),
+                          file_name=f"walk-key-{city}.csv", mime="text/csv")
+    st.dataframe(sheet, width="stretch", hide_index=True, height=300)
+
+    with st.expander("Enter results and score the walk"):
+        uploaded = st.file_uploader("Completed field sheet (CSV)", type="csv")
+        if uploaded is not None:
+            outcome = fieldwork.score_walk(pd.read_csv(uploaded), key)
+            cells = st.columns(3)
+            cells[0].metric("Ranked stations with a fault",
+                            f"{outcome['top_hit_rate']:.0%}",
+                            f"n={outcome['n_top']}")
+            cells[1].metric("Controls with a fault",
+                            f"{outcome['control_hit_rate']:.0%}",
+                            f"n={outcome['n_control']}")
+            cells[2].metric("Difference", f"{outcome['difference']:+.0%}")
+            if outcome["difference"] <= 0:
+                st.error("The ranking did no better than picking at random. "
+                         "Report that.")
+```
+
+Add `fieldwork` to the page's import line:
+
+```python
+from velib import detect, fieldwork, ui, validate  # noqa: E402
+```
+
+- [ ] **Step 6: Smoke-test and verify the sheet is really blind**
+
+```bash
+cd "/Users/fred/Documents/sustainable innovation/velib-explorer"
+python3 pages/6_Broken_bikes.py 2>&1 | grep -iE "traceback|Error" -A5 | head -20
+echo "(clean if nothing above)"
+python3 -m pytest -q 2>&1 | tail -3
+python3 -c "
+import sys; sys.path.insert(0,'.')
+import pandas as pd
+from velib import fieldwork
+r = pd.DataFrame({'station_id':[f'S{i}' for i in range(30)],'city':'paris',
+  'station_name':[f'St {i}' for i in range(30)],'lat':48.85,'lon':2.34,
+  'bikes':10,'capacity':20,'gap':range(30,0,-1),'idle_minutes':30.0,
+  'staleness':0.5,'gap_score':0.5,'score':[float(30-i) for i in range(30)],
+  'suspect_bikes':10.0,'flags':''})
+sheet, key = fieldwork.build_walk(r, seed=1)
+print('sheet columns:', list(sheet.columns))
+assert not ({'score','gap','group','rank'} & set(sheet.columns))
+print('blind: OK — no score, gap, group or rank on the sheet')
+print(sheet.head(4)[['walk_id','station_code','station_name']].to_string(index=False))
+"
+```
+
+- [ ] **Step 7: Commit**
+
+```bash
+cd "/Users/fred/Documents/sustainable innovation"
+git add velib-explorer/velib/fieldwork.py velib-explorer/tests/test_fieldwork.py \
+        velib-explorer/pages/6_Broken_bikes.py
+git commit -m "feat(detector): blind field-walk pack for Paris validation
+
+Paris has no published labels, so the ground truth is a walk. Top-ranked
+stations are mixed with random controls and shuffled, with scores held in a
+separate key, so the walker cannot find the result the test is meant to earn.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
+```
+
+---
+
 ## Self-Review
 
 **1. Spec coverage**
@@ -2365,16 +2721,33 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 | Flag negative gaps and stale `last_reported` | 5 |
 | All thresholds are tunable parameters | 1–5, and the page's sliders |
 | Validate blind on Lyon, precision@20 | 6 |
+| Hit rate at the top Paris stations (vault MFP definition) | 9 |
+| Paris field test: top 10 vs 10 random stations | 9 |
+| Field-walk sheet in the project's shared-sheet columns | 9 |
 | Handle both GBFS dialects | 1 |
 | Never leak labels into scoring | 5 (test), 6 |
 | Ranked morning list for mechanics | 7 |
-| MFP feasibility artefact | 7, 8 |
+| MFP feasibility artefact | 7, 8, 9 |
 
-Gap accepted knowingly: the spec's step 5 says "and how long it has persisted"
-for the dock gap; Task 5 scores the *current* gap only, saturating at 6. Gap
-persistence needs several days of history to be meaningful and would add a
-parameter the validation cannot yet discriminate on. Revisit after Task 8 if the
-lift is marginal.
+Gaps accepted knowingly:
+
+1. The spec's step 5 says "and how long it has persisted" for the dock gap;
+   Task 5 scores the *current* gap only, saturating at 6. Gap persistence needs
+   several days of history to be meaningful and would add a parameter the
+   validation cannot yet discriminate on. Revisit after Task 8 if the lift is
+   marginal.
+2. The vault's third Idea 4 test — "at 10 stations with a gap, count locked bikes
+   against empty out-of-service docks" — is a pure counting exercise on the walk
+   and needs no code beyond the Task 9 sheet, whose `bike_number`, `type` and
+   `rentable` columns record it. It is in the field protocol, not the software.
+
+**Schedule fit** (from the vault's "Schedule to Demo Day"): polling is meant to
+start in the week of 5–11 Oct and the Idea 4 code written 12–18 Oct, with field
+walks in the same window. Tasks 1–2 should therefore run now rather than in
+October: every extra day of Lyon history makes Task 6 more credible, and the
+poller costs nothing to leave running. Tasks 3–8 fit the 12–18 Oct slot; Task 9
+produces the pack the walks need, so it must be done *before* the first walk, not
+after.
 
 **2. Placeholder scan** — no TBDs, no "add error handling", no "similar to Task
 N". Every code step carries runnable code. Every test step carries real
