@@ -136,3 +136,26 @@ def show_caveats(sources):
             text = caveat(source)
             if text:
                 st.markdown(f"**{SOURCE_LABELS.get(source, source)}** — {text}")
+
+
+@st.cache_data(show_spinner=False)
+def load_snapshot_data(city):
+    """Snapshots, inferred events and demand rates for one city. Cached together
+    because the three are always wanted at once and the middle two are derived."""
+    from velib import demand, poller, rentals
+    snapshots = poller.load_snapshots(city)
+    if snapshots.empty:
+        return snapshots, rentals.infer_events(snapshots), {}
+    events = rentals.infer_events(snapshots)
+    rates = demand.rate_lookup(demand.estimate_rates(events))
+    return snapshots, events, rates
+
+
+def snapshot_cities():
+    """Cities that actually have collected data on disk."""
+    from velib import poller
+    directory = poller.SNAPSHOT_DIR
+    if not directory.is_dir():
+        return []
+    return sorted(p.name for p in directory.iterdir()
+                  if p.is_dir() and any(p.glob("*.parquet")))
