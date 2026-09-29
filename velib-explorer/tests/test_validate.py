@@ -1,0 +1,97 @@
+from datetime import datetime, timedelta, timezone
+
+import pandas as pd
+import pytest
+
+from velib import detect, feeds, rentals, validate
+
+T0 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
+
+
+def snap(offset_min, station, bikes=7, docks=13, capacity=20, disabled=0):
+    ts = T0 + timedelta(minutes=offset_min)
+    return {
+        "ts": pd.Timestamp(ts), "city": "lyon", "station_id": station,
+        "station_name": f"S{station}", "lat": 45.7, "lon": 4.8,
+        "capacity": capacity, "mechanical": bikes, "ebike": 0, "bikes": bikes,
+        "docks_free": docks, "disabled_bikes": disabled, "disabled_docks": 0,
+        "is_installed": True, "is_renting": True, "is_returning": True,
+        "last_reported": pd.Timestamp(ts),
+    }
+
+
+def frame(rows):
+    return pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+
+
+def test_labels_mark_stations_with_a_disabled_vehicle():
+    snaps = frame([snap(0, "a", disabled=2), snap(0, "b", disabled=0)])
+    labels = validate.label_stations(snaps).set_index("station_id")
+    assert bool(labels.loc["a", "has_disabled"]) is True
+    assert bool(labels.loc["b", "has_disabled"]) is False
+
+
+def test_labels_use_the_latest_snapshot_per_station():
+    snaps = frame([snap(0, "a", disabled=0), snap(10, "a", disabled=3)])
+    labels = validate.label_stations(snaps).set_index("station_id")
+    assert labels.loc["a", "disabled_bikes"] == 3
+
+
+def test_precision_at_k_counts_hits_in_the_top_k():
+    ranked = pd.DataFrame({"station_id": ["a", "b", "c", "d"]})
+    labels = pd.DataFrame({"station_id": list("abcd"),
+                           "has_disabled": [True, False, True, False]})
+    assert validate.precision_at_k(ranked, labels, k=2) == pytest.approx(0.5)
+    assert validate.precision_at_k(ranked, labels, k=4) == pytest.approx(0.5)
+
+
+def test_precision_at_k_handles_k_larger_than_the_ranking():
+    ranked = pd.DataFrame({"station_id": ["a"]})
+    labels = pd.DataFrame({"station_id": ["a", "b"], "has_disabled": [True, False]})
+    assert validate.precision_at_k(ranked, labels, k=10) == pytest.approx(1.0)
+
+
+def test_precision_of_an_empty_ranking_is_nan():
+    import math
+    labels = pd.DataFrame({"station_id": ["a"], "has_disabled": [True]})
+    assert math.isnan(validate.precision_at_k(pd.DataFrame({"station_id": []}),
+                                              labels, k=5))
+
+
+def test_random_baseline_approximates_the_base_rate():
+    """
+    The base rate is the number that can quietly kill this idea: on live Lyon,
+    ~45% of stations have a disabled vehicle, so random precision@20 is ~0.45 and
+    a detector scoring 0.5 has demonstrated nothing.
+    """
+    labels = pd.DataFrame({
+        "station_id": [str(i) for i in range(100)],
+        "has_disabled": [i < 45 for i in range(100)],
+    })
+    assert validate.baseline_random(labels, k=20, trials=500) == pytest.approx(0.45, abs=0.06)
+
+
+def test_evaluate_reports_every_baseline():
+    rows = []
+    for m in range(0, 61, 10):
+        rows.append(snap(m, "hit", bikes=7, docks=10, disabled=3))
+        rows.append(snap(m, "miss", bikes=7, docks=13, disabled=0))
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+    rates = {("hit", 8): 6.0, ("miss", 8): 6.0}
+    table = validate.evaluate(snaps, events, rates, k=1)
+    methods = set(table["method"])
+    assert {"combined", "gap only", "staleness only", "random"} <= methods
+    assert "lift_over_random" in table.columns
+
+
+def test_evaluate_lift_is_relative_to_the_random_row():
+    rows = []
+    for m in range(0, 61, 10):
+        rows.append(snap(m, "hit", bikes=7, docks=10, disabled=3))
+        rows.append(snap(m, "miss", bikes=7, docks=13, disabled=0))
+    snaps = frame(rows)
+    table = validate.evaluate(snaps, rentals.infer_events(snaps),
+                              {("hit", 8): 6.0, ("miss", 8): 6.0}, k=1)
+    random_row = table[table["method"] == "random"].iloc[0]
+    assert random_row["lift_over_random"] == pytest.approx(1.0)
