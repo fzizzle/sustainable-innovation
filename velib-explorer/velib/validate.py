@@ -90,6 +90,25 @@ def baseline_random(labels, k=20, seed=0, trials=200):
     return float(values.mean())
 
 
+def rank_by_gap(combined):
+    """
+    The `gap only` baseline: `combined` (already scored by rank_stations)
+    re-sorted purely by `gap_score`, breaking ties on the raw `gap`.
+
+    gap_score saturates at GAP_SATURATION, producing large tie blocks (on
+    live Lyon data the top-20 boundary can fall inside a block of 15
+    stations tied for 13 slots). The default quicksort is not stable and is
+    not even order-preserving across calls with different input row orders,
+    so precision@20 would depend on tie order alone and would not
+    reproduce. Breaking ties on the raw gap is meaningful in its own right
+    -- a station with 30 dead docks should outrank one with 7 even once
+    both saturate -- and the stable sort makes the result depend only on
+    the data, not on row order.
+    """
+    return combined.sort_values(["gap_score", "gap"], ascending=False,
+                                kind="stable")
+
+
 def evaluate(snapshots, events, rates, k=20, **kwargs):
     """
     Compare the combined detector with each single signal and with random.
@@ -115,7 +134,7 @@ def evaluate(snapshots, events, rates, k=20, **kwargs):
     # corr(gap_positive, suspect_bikes) = 0.27 on live Lyon data). A baseline
     # secretly carrying the other signal inflates itself and compresses the very
     # difference this comparison exists to measure.
-    gap_only = combined.sort_values("gap_score", ascending=False)
+    gap_only = rank_by_gap(combined)
     stale_only = combined.sort_values("staleness", ascending=False)
 
     rankable_labels = labels[labels["station_id"].isin(combined["station_id"])]

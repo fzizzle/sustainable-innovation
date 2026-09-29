@@ -59,8 +59,15 @@ def test_a_van_drop_is_ambiguous_not_a_return():
 
 
 def test_a_capacity_change_is_ambiguous():
+    """
+    bikes and docks are unchanged (7, 13 -> 7, 13), so the conservation check
+    alone would call this clean; only the capacity_changed clause can catch
+    it. (A previous version of this fixture also moved docks 13->18, which
+    let the conservation check alone mark it ambiguous -- deleting the
+    capacity_changed clause from rentals.py broke no test.)
+    """
     events = rentals.infer_events(
-        frame([snap(0, 7, 13, capacity=20), snap(2, 7, 18, capacity=25)]))
+        frame([snap(0, 7, 13, capacity=20), snap(2, 7, 13, capacity=19)]))
     assert events.iloc[0]["kind"] == rentals.KIND_AMBIGUOUS
 
 

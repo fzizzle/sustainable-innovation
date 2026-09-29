@@ -79,8 +79,10 @@ Ranks stations for mechanics' morning rounds from public GBFS data alone.
 
 Two signals: the dock gap (`capacity − bikes − free docks`) and a Kaspi staleness
 score (`1 − exp(−μ·t)`, μ estimated per station-hour from observed rentals).
-Neither works alone — the gap cannot tell a broken bike from a broken dock, and
-staleness cannot tell a broken bike from a station nobody visits.
+Neither signal can tell a broken bike from every other explanation on its own —
+the gap cannot tell a broken bike from a broken dock, and staleness cannot tell
+a broken bike from a station nobody visits — but on the data collected so far
+only the dock gap has actually demonstrated signal; see below.
 
 Validated on Lyon, whose GBFS publishes `num_vehicles_disabled`. Vélib' does not,
 which is why Lyon is the test set and Paris is the application. Results and the

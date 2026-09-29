@@ -147,6 +147,18 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     latest = (snapshots.sort_values("ts")
               .drop_duplicates(subset=["city", "station_id"], keep="last")
               .reset_index(drop=True))
+
+    # Single-city by contract, same reason as demand.rate_lookup: station_id is
+    # unique only within a city (225 ids are shared between Paris and Lyon), so
+    # a two-city frame would either raise inside the station_id-keyed idle_minutes
+    # map below or silently mix idle spells from two different stations onto one
+    # id. Raise here, at the top, rather than let that happen partway through.
+    cities = set(latest["city"].unique())
+    if len(cities) > 1:
+        raise ValueError(
+            f"rank_stations needs one city at a time, got {sorted(cities)}; "
+            "station ids are not unique across cities")
+
     latest["gap"] = dock_gap(latest)
 
     idle = spells(events).set_index("station_id")["idle_minutes"]

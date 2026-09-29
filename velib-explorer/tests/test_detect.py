@@ -176,3 +176,23 @@ def test_negative_gap_is_flagged_as_a_data_error():
 def test_empty_input_returns_the_ranking_schema():
     out = detect.rank_stations(frame([]), rentals.infer_events(frame([])), {})
     assert list(out.columns) == list(detect.RANKING_COLUMNS)
+
+
+def test_rank_stations_refuses_a_multi_city_frame():
+    """
+    station_id is unique only within a city -- 225 ids are shared between
+    Paris and Lyon -- so a two-city frame would either raise inside the
+    station_id-keyed idle_minutes lookup, or (worse) silently map one
+    station's idle spell onto a different city's station of the same id.
+    Same contract, and same spirit of message, as demand.rate_lookup's guard.
+    """
+    rows = [snap(m, 7, 13, station="1") for m in range(0, 21, 10)]
+    paris_rows = []
+    for row in rows:
+        row = dict(row)
+        row["city"] = "paris"
+        paris_rows.append(row)
+    snaps = frame(rows + paris_rows)
+    events = rentals.infer_events(snaps)
+    with pytest.raises(ValueError, match="one city"):
+        detect.rank_stations(snaps, events, {("1", 8): 6.0})

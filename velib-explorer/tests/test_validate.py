@@ -146,6 +146,39 @@ def test_evaluate_scores_random_baseline_only_on_rankable_stations():
     assert random_row["precision_at_k"] != pytest.approx(0.8)
 
 
+def test_gap_only_ranking_is_reproducible_across_tied_gap_scores():
+    """
+    gap_score saturates at GAP_SATURATION (6), so several stations with
+    different raw gaps can tie on gap_score alone. The ranking must be
+    identical every time -- both across repeated calls and regardless of
+    the order the input rows happen to arrive in -- not dependent on
+    whatever order an unstable sort or the input row order produces.
+    """
+    rows = []
+    # All four gaps saturate gap_score at 1.0 (gap >= GAP_SATURATION = 6),
+    # but the raw gaps differ, so the tie-break must still order them.
+    for m in range(0, 31, 10):
+        rows.append(snap(m, "g9", bikes=7, docks=4, capacity=20))   # gap=9
+        rows.append(snap(m, "g8", bikes=7, docks=5, capacity=20))   # gap=8
+        rows.append(snap(m, "g7", bikes=7, docks=6, capacity=20))   # gap=7
+        rows.append(snap(m, "g6", bikes=7, docks=7, capacity=20))   # gap=6
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+    rates = {(s, 8): 6.0 for s in ("g9", "g8", "g7", "g6")}
+    combined = detect.rank_stations(snaps, events, rates)
+
+    first = validate.rank_by_gap(combined)["station_id"].tolist()
+    second = validate.rank_by_gap(combined)["station_id"].tolist()
+    assert first == second == ["g9", "g8", "g7", "g6"]
+
+    # Reordering the rows the ranking is built from must not change the result.
+    shuffled = frame(list(reversed(rows)))
+    shuffled_events = rentals.infer_events(shuffled)
+    shuffled_combined = detect.rank_stations(shuffled, shuffled_events, rates)
+    reordered = validate.rank_by_gap(shuffled_combined)["station_id"].tolist()
+    assert reordered == first
+
+
 def test_evaluate_lift_is_relative_to_the_random_row():
     rows = []
     for m in range(0, 61, 10):

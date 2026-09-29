@@ -261,16 +261,62 @@ demonstrated any signal on this data.
        1.00            0.85            2.0913
 ```
 
+**Denominator note:** the `lift_over_random` column in the table above was
+computed by `sweep_weights` against the 465-station labelled population's
+base rate (0.4065), not the 399-station rankable population's base rate
+(0.4160) that the significance table above uses and that `evaluate` uses
+everywhere else in this log. That mismatch is why `weight_gap = 0.50`'s lift
+here (1.5992) does not match `combined`'s lift in the significance table
+above (1.5623) even though both rows report the identical 0.650 precision —
+two measurements of the same ranking should not print two different lifts.
+`sweep_weights` has been fixed to read both `precision_at_k` and
+`lift_over_random` straight off `validate.evaluate`'s own table, so it always
+uses the same rankable-population denominator as everything else. The table
+above is left as originally recorded (its precision column is correct and
+unaffected); a fresh run under the fixed code would show `weight_gap = 0.50`
+at lift 1.5623, matching `combined` above, and every other lift value in the
+table would shift to match its rankable-population equivalent too.
+
 ### Reading the shape, not the peak
 
 The curve is **monotonically rising toward `weight_gap = 1.0`**, not peaked in
-the middle. `weight_gap = 0.0` (staleness alone) is at chance (lift 0.98);
-every step toward pure gap weighting increases precision, and the maximum
-sits at the pure-gap end. A middle peak would say the two signals catch
-different broken bikes and combining them helps; a monotonic rise says they
-do not — on this data the gap is doing all of the work, and staleness only
-dilutes it. This matches the significance test above: gap-only is the only
-method with strong, unambiguous significance.
+the middle. `weight_gap = 0.00` sits at chance (lift 0.98); every step toward
+pure gap weighting increases precision, and the maximum sits at the pure-gap
+end, `weight_gap = 1.00` (precision 0.85). **These are not the same rankings
+as the `staleness only` / `gap only` rows in the significance table above,
+and the two pairs of numbers should not be read as re-measurements of each
+other:**
+
+- `weight_gap = 0.00` ranks by `score = staleness × suspect_bikes` (weight_gap
+  only zeroes out the gap term in the blend; the multiplication by
+  `suspect_bikes` still happens). `staleness only` above ranks by raw
+  `staleness` alone. That is why they show different numbers (0.40 here vs.
+  0.20 there) on the same data — two different rankings, not a discrepancy.
+- `weight_gap = 1.00` ranks by `score = gap_score × suspect_bikes`. `gap only`
+  above ranks by raw `gap_score` alone (with `gap` as a tie-break, since
+  `gap_score` saturates and produces large tie blocks — see the tie-break fix
+  noted below). That is why 0.85 here and 0.75–0.80 there are both real,
+  correctly-computed numbers for two different methods, not two conflicting
+  measurements of "gap-only precision."
+
+A middle peak would say the two signals catch different broken bikes and
+combining them helps; a monotonic rise says they do not — on this data the gap
+is doing all of the work, and staleness only dilutes it. This matches the
+significance test above: the `gap only` ranking is the one with strong,
+unambiguous significance.
+
+**Tie-break note:** `gap only`'s ranking (`validate.rank_by_gap`) now sorts by
+`gap_score` with `gap` as an explicit tie-break, using a stable sort, rather
+than sorting on `gap_score` alone with pandas' default (unstable) quicksort.
+`gap_score` saturates at `GAP_SATURATION = 6`, and on this data the top-20
+boundary can fall inside a block of stations tied on gap_score, so the old
+sort's precision@20 depended on tie order — itself a function of row order
+in the input, not of any station's actual gap — and did not reliably
+reproduce across runs on the same data. The `gap only` figures already
+recorded in this log were produced before this fix and have not been
+re-run against live data to confirm they are unchanged; treat them as
+possibly tie-order-dependent until the next live run recomputes them under
+the fixed, stable sort.
 
 This shape has now shown up consistently across every run in this log
 (gap-only >= combined >= staleness-only, gap-only always closest to or above
@@ -287,9 +333,16 @@ Judged against the thresholds fixed in Task 6 Step 5 (lift < 1.2 = not
 working; 1.2–1.5 = promising but unproven; > 1.5 with combined beating both
 single signals = pitch stands):
 
-- **The dock gap alone works.** Gap-only precision@20 has run 0.75–0.85
-  across every reading in this log, lift 1.8–2.1x random, p <= 0.0005 on a
-  binomial test each time. This is a real, repeated, significant result.
+- **The dock gap alone works.** `evaluate`'s `gap only` ranking — sorted
+  purely by `gap_score` (with `gap` as a tie-break) — has scored
+  precision@20 0.75–0.80 across every reading in this log, lift 1.8–2.0x
+  random, p <= 0.0005 on a binomial test each time; that p-value is
+  specifically the significance of this ranking. The sweep's
+  `weight_gap = 1.0` row reaches a higher 0.85 (lift 2.09) on the same data,
+  but that is a *different* ranking — `score = gap_score × suspect_bikes`,
+  not raw `gap_score` — so the two numbers should be read as two related but
+  distinct results, not two measurements of "gap-only precision." Both show
+  the dock gap carrying real, repeated signal.
 - **The 50/50 blend does not clear the bar.** Combined's lift has moved
   1.48 → 1.74 → 1.80 → 1.56 across runs — mostly in the "promising but
   unproven" to "pitch stands on lift alone" range — but it has never beaten
@@ -309,6 +362,27 @@ single signals = pitch stands):
   several hours or days — that its own design requires to say anything. A
   fair test needs data spanning many hours, ideally multiple times of day,
   before staleness can be called either working or not.
+
+  **Correction, not a replacement, to the explanation above:** short idle
+  spells are a real contributing cause, but they are not the larger one. The
+  larger cause is that `demand.estimate_rates`'s Gamma-Poisson prior swamps
+  the data at this data volume: `alpha = 5.0` hours of prior exposure is
+  being weighed against a **median of only 0.47 hours** of actual
+  per-station-hour exposure on this window, so almost every station-hour's
+  posterior rate is dominated by the network mean rather than by what that
+  station actually did. Measured on this data, the resulting per-station
+  rates span only 4.68–9.51 rentals/hour around a global mean of 5.63
+  (std 0.55) — a narrow band that makes the demand term of `staleness_score`
+  effectively constant across stations. With the demand term nearly
+  constant, `staleness` collapses to a monotone function of idle time alone
+  and carries essentially no per-station demand information — which also
+  means the sweep's monotonic rise toward the gap (see "Reading the shape,
+  not the peak" above) is **partly structural, not purely empirical**: with
+  the demand term flattened, staleness could not have distinguished stations
+  even if the underlying signal were real. The concrete implication:
+  staleness has not had a fair test yet, and giving it one needs a much
+  smaller `alpha` (or, better, many more hours of data so `alpha = 5.0`
+  stops dominating) before its precision numbers mean anything either way.
 - **What this rests on:** all of the above is ~1.2 hours of live Lyon data
   (30 polls, 13,950 rows), one snapshot in a series that has already moved by
   tenths of precision@20 between reruns minutes apart (see the stability note
