@@ -3,11 +3,15 @@ High-cadence snapshot collector.
 
 One Parquet file per city per UTC day. Rewriting a whole day on each append is
 cheap at this size (a day is roughly 1,500 stations x 720 polls) and buys
-crash-safety and idempotency for free: the natural key is (ts, city, station_id),
-so a restart inside the same minute cannot double-count.
+idempotency for free: the natural key is (ts, city, station_id), so a restart
+inside the same minute cannot double-count. Crash-safety comes from writing to
+a temporary file and os.replace()-ing it onto the target: os.replace is atomic
+within a filesystem, so a kill mid-write leaves either the old complete file
+or the new complete file, never a truncated one.
 """
 
 import argparse
+import os
 import time
 from datetime import date, datetime, timezone
 
@@ -24,12 +28,16 @@ def snapshot_path(city, day):
 
 
 def append_snapshot(frame):
-    """Append one poll's rows, de-duplicating on (ts, city, station_id)."""
+    """Append one poll's rows, de-duplicating on (ts, city, station_id).
+
+    Grouped by (day, city) rather than day alone: a frame spanning both
+    cities (or, e.g., a UTC-midnight rollover for both) must never mix one
+    city's rows into the other's file.
+    """
     if frame.empty:
         return None
     written = None
-    for day, part in frame.groupby(frame["ts"].dt.date):
-        city = part["city"].iloc[0]
+    for (day, city), part in frame.groupby([frame["ts"].dt.date, frame["city"]]):
         path = snapshot_path(city, day)
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.is_file():
@@ -40,8 +48,23 @@ def append_snapshot(frame):
         # are all-null and pyarrow would infer them as null-typed rather than
         # int32. Without a fixed schema here, a later load_snapshots() concat
         # across days or cities then fails or silently coerces types.
-        part.to_parquet(path, index=False, compression="zstd",
-                         schema=feeds.snapshot_schema())
+        #
+        # Write to a temp file in the same directory and os.replace() onto
+        # the target rather than writing the path directly: to_parquet
+        # truncates the destination before the new footer is flushed, so a
+        # kill mid-write would otherwise destroy the whole day's history and
+        # leave a truncated file that poisons every later append/read of it.
+        tmp_path = path.with_suffix(f"{path.suffix}.tmp-{os.getpid()}")
+        try:
+            part.to_parquet(tmp_path, index=False, compression="zstd",
+                             schema=feeds.snapshot_schema())
+            os.replace(tmp_path, path)
+        except BaseException:
+            # Best-effort cleanup for an in-process failure (disk full,
+            # serialization error, ...). A real SIGKILL/power loss can't run
+            # this, but then the target file was never touched either way.
+            tmp_path.unlink(missing_ok=True)
+            raise
         written = path
     return written
 

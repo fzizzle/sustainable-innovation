@@ -86,6 +86,58 @@ def test_poll_once_writes_both_cities(tmp_path, monkeypatch):
     assert set(calls) == {"paris", "lyon"}
 
 
+def test_append_routes_multi_city_frame_by_city(tmp_path, monkeypatch):
+    """One call with both cities for the same day must not cross-contaminate files."""
+    monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path)
+    t1 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
+    paris_rows = frame(t1, city="paris", ids=("10", "11"))
+    lyon_rows = frame(t1, city="lyon", ids=("1", "2"))
+    both = pd.concat([paris_rows, lyon_rows], ignore_index=True)
+    poller.append_snapshot(both)
+
+    paris_out = poller.load_snapshots("paris")
+    lyon_out = poller.load_snapshots("lyon")
+    assert set(paris_out["city"]) == {"paris"}
+    assert set(paris_out["station_id"]) == {"10", "11"}
+    assert set(lyon_out["city"]) == {"lyon"}
+    assert set(lyon_out["station_id"]) == {"1", "2"}
+
+
+def test_append_is_crash_safe_against_a_failed_write(tmp_path, monkeypatch):
+    """A write that dies mid-flight must not destroy the existing day file."""
+    monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path)
+    t1 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 9, 29, 8, 2, tzinfo=timezone.utc)
+    poller.append_snapshot(frame(t1))
+    path = poller.snapshot_path("lyon", date(2026, 9, 29))
+    before = pd.read_parquet(path)
+
+    real_to_parquet = pd.DataFrame.to_parquet
+
+    def crashing_to_parquet(self, target, *args, **kwargs):
+        # Simulate a process death after the temp file is created but before
+        # the atomic rename: leave a stray temp file behind, like a real
+        # crash would, then blow up instead of completing normally.
+        real_to_parquet(self, target, *args, **kwargs)
+        raise RuntimeError("simulated crash mid-write")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", crashing_to_parquet)
+    with pytest.raises(RuntimeError):
+        poller.append_snapshot(frame(t2))
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", real_to_parquet)
+
+    # The original file must be untouched and fully readable: a naive
+    # write-in-place (to_parquet straight onto `path`) would have truncated
+    # it before raising, since to_parquet truncates its target up front.
+    assert path.is_file()
+    after = pd.read_parquet(path)
+    pd.testing.assert_frame_equal(after.reset_index(drop=True),
+                                   before.reset_index(drop=True))
+    # No leftover temp file should linger in the directory.
+    leftovers = list(path.parent.glob("*.tmp-*"))
+    assert leftovers == []
+
+
 def test_poll_once_survives_one_city_failing(tmp_path, monkeypatch):
     """Lyon going down must not cost us the Paris snapshot."""
     monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path)
