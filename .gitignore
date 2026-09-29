@@ -17,3 +17,6 @@ velib_concat.parquet*
 
 # SDD scratch workspace
 .superpowers/
+
+velib-explorer/poller.log
+velib-explorer/poller.pid
