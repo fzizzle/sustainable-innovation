@@ -46,6 +46,39 @@ def test_staleness_is_zero_where_there_is_no_demand():
     assert detect.staleness_score(600, "unknown", 8, {}) == 0.0
 
 
+def test_missing_station_hour_falls_back_to_the_station_mean():
+    """
+    A missing station-hour means 'we have no data for this hour', not 'zero
+    demand' -- it must fall back to something informative, not silently
+    read as unsuspicious.
+    """
+    rates = {("a", 8): 6.0, ("a", 9): 2.0}   # station mean = 4.0
+    naive_zero = detect.staleness_score(60, "a", 14, {})
+    fallback = detect.staleness_score(60, "a", 14, rates)   # hour 14 unseen
+    assert fallback > naive_zero
+    assert fallback == pytest.approx(1 - math.exp(-4.0))
+
+
+def test_missing_station_falls_back_to_the_global_rate():
+    rates = {("a", 8): 6.0, ("b", 9): 3.0}   # global mean = 4.5
+    fallback = detect.staleness_score(60, "unseen_station", 8, rates)
+    assert fallback == pytest.approx(1 - math.exp(-4.5))
+
+
+def test_empty_rates_table_yields_zero_without_raising():
+    assert detect.staleness_score(600, "anything", 8, {}) == 0.0
+
+
+def test_a_genuine_zero_rate_is_trusted_over_the_station_mean():
+    """
+    The fallback must distinguish 'unknown' from 'known to be zero': an exact
+    hit of 0.0 is a real measurement and must not be overridden by the
+    station's other, nonzero hours.
+    """
+    rates = {("a", 8): 0.0, ("a", 9): 6.0}   # station has demand at 9, none at 8
+    assert detect.staleness_score(600, "a", 8, rates) == 0.0
+
+
 def test_dock_gap_is_capacity_minus_bikes_minus_free_docks():
     gaps = detect.dock_gap(frame([snap(0, 7, 10, capacity=20)]))
     assert gaps.iloc[0] == 3

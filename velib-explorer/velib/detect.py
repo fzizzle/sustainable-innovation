@@ -31,15 +31,65 @@ DEFAULT_MIN_BIKES = 1
 GAP_SATURATION = 6.0
 
 
+class RateTable:
+    """
+    Wraps a {(station_id, hour): rate} table with a fallback chain, so that
+    "we have no demand data for this station-hour" (unknown) is never confused
+    with "this station has zero demand" (known, and genuinely unsuspicious):
+
+      1. the exact (station_id, hour) rate, if we have observed it — even if
+         that rate is exactly 0.0, which is trusted and never overridden;
+      2. otherwise that station's own mean rate across whatever hours it HAS
+         been observed in;
+      3. otherwise the network-wide mean rate across the whole table;
+      4. otherwise 0.0, only when the table holds nothing at all.
+
+    Missing data must never silently read as "not suspicious" — a rate that
+    was never measured tells us nothing about demand, unlike a measured rate
+    of zero, which does.
+    """
+
+    def __init__(self, rates):
+        self._rates = dict(rates)
+        by_station = {}
+        for (station_id, _hour), rate in self._rates.items():
+            by_station.setdefault(station_id, []).append(rate)
+        self._station_mean = {
+            station_id: sum(values) / len(values)
+            for station_id, values in by_station.items()
+        }
+        self._global_mean = (
+            sum(self._rates.values()) / len(self._rates) if self._rates else 0.0)
+
+    def resolve(self, station_id, hour):
+        key = (station_id, int(hour))
+        if key in self._rates:
+            return self._rates[key]
+        if station_id in self._station_mean:
+            return self._station_mean[station_id]
+        return self._global_mean
+
+
 def staleness_score(minutes_idle, station_id, hour, rates):
     """
     P(at least one renter arrived during the spell) = 1 - exp(-mu * t).
 
-    Uses the rate for the hour the spell ends in. A spell crossing several hours
-    is approximated by that single rate; with spells usually under a couple of
-    hours the error is small next to the noise in mu itself.
+    Uses the rate for the hour the spell STARTED in, not the hour it happens to
+    be observed in: exposure accrues from when the spell began, and keying on
+    the poll's hour would silently zero out the signal whenever a spell
+    straddles an hour boundary between polls (routine at 2-minute cadence) —
+    the rates table simply has no entry for the other hour. A spell crossing
+    several hours is still approximated by that single starting rate; with
+    spells usually under a couple of hours the error is small next to the
+    noise in mu itself.
+
+    `rates` may be a plain {(station_id, hour): rate} dict — used as-is, with a
+    fallback chain applied inline (see RateTable) — or a pre-built RateTable,
+    which callers making many lookups against the same table (rank_stations)
+    should pass to avoid rebuilding the fallback structure on every call.
     """
-    rate = rates.get((station_id, int(hour)), 0.0)
+    table = rates if isinstance(rates, RateTable) else RateTable(rates)
+    rate = table.resolve(station_id, hour)
     if rate <= 0 or minutes_idle <= 0:
         return 0.0
     return 1.0 - math.exp(-rate * (minutes_idle / 60.0))
@@ -106,8 +156,11 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     # boundary (rates has no entry for the other hour).
     spell_start = latest["ts"] - pd.to_timedelta(latest["idle_minutes"], unit="m")
     hours = spell_start.dt.hour
+    # Built once and reused for every station: RateTable's fallback chain
+    # would otherwise be recomputed from scratch on every row.
+    rate_table = RateTable(rates)
     latest["staleness"] = [
-        staleness_score(m, s, h, rates)
+        staleness_score(m, s, h, rate_table)
         for m, s, h in zip(latest["idle_minutes"], latest["station_id"], hours)
     ]
 
