@@ -41,8 +41,8 @@ def infer_events(snapshots, require_fresh=False):
     if snapshots.empty:
         return pd.DataFrame(columns=list(EVENT_COLUMNS))
 
-    frame = snapshots.sort_values(["station_id", "ts"]).copy()
-    grouped = frame.groupby("station_id", sort=False)
+    frame = snapshots.sort_values(["city", "station_id", "ts"]).copy()
+    grouped = frame.groupby(["city", "station_id"], sort=False)
 
     previous = {column: grouped[column].shift(1) for column in
                 ("ts", "bikes", "docks_free", "capacity", "mechanical", "ebike",

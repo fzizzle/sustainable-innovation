@@ -100,6 +100,31 @@ def test_multiple_stations_do_not_cross_contaminate():
     assert by_station.loc["2", "rentals"] == 0
 
 
+def test_a_shared_station_id_across_cities_does_not_cross_contaminate():
+    """
+    Station ids are unique only within a city. Paris and Lyon both use small
+    integer ids, so the same id can name two unrelated stations. Naive
+    differencing across cities can look like a conserved rental by
+    coincidence (bikes down at one city's station, docks up at the other's
+    unrelated station with the same id) -- grouping must include city.
+    """
+    rows = [
+        {**snap(0, 7, 13, station="1"), "city": "paris"},
+        {**snap(0, 3, 17, station="1"), "city": "lyon"},
+        {**snap(2, 6, 14, station="1"), "city": "paris"},   # paris: rental
+        {**snap(2, 3, 18, station="1"), "city": "lyon"},    # lyon: docks up alone
+    ]
+    events = rentals.infer_events(frame(rows))
+    by_city = events.set_index("city")
+    assert len(events) == 2
+    assert by_city.loc["paris", "rentals"] == 1
+    assert by_city.loc["paris", "returns"] == 0
+    assert by_city.loc["paris", "kind"] == rentals.KIND_CLEAN
+    assert by_city.loc["lyon", "kind"] == rentals.KIND_AMBIGUOUS
+    assert by_city.loc["lyon", "rentals"] == 0
+    assert by_city.loc["lyon", "returns"] == 0
+
+
 def test_a_long_gap_is_still_one_interval_with_its_real_duration():
     """The poller stopped for an hour. The interval is an hour, not two minutes."""
     events = rentals.infer_events(frame([snap(0, 7, 13), snap(60, 6, 14)]))

@@ -1013,7 +1013,10 @@ def infer_events(snapshots, require_fresh=False):
         return pd.DataFrame(columns=list(EVENT_COLUMNS))
 
     frame = snapshots.sort_values(["station_id", "ts"]).copy()
-    grouped = frame.groupby("station_id", sort=False)
+    # station_id is unique only within a city: 225 ids are shared between
+    # Paris and Lyon, so grouping on it alone would difference two different
+    # stations and fabricate clean rental intervals.
+    grouped = frame.groupby(["city", "station_id"], sort=False)
 
     previous = {column: grouped[column].shift(1) for column in
                 ("ts", "bikes", "docks_free", "capacity", "mechanical", "ebike",
@@ -1120,9 +1123,9 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: `rentals.infer_events(...)` output, `rentals.KIND_CLEAN`
 - Produces:
-  - `estimate_rates(events, alpha: float = 5.0) -> pandas.DataFrame` with columns `("station_id","hour","rentals","exposure_hours","raw_rate","rate")`
+  - `estimate_rates(events, alpha: float = 5.0) -> pandas.DataFrame` with columns `("city","station_id","hour","rentals","exposure_hours","raw_rate","rate")`
   - `global_rate(events) -> float`
-  - `rate_lookup(rates) -> dict[tuple[str,int], float]`
+  - `rate_lookup(rates) -> dict[tuple[str,int], float]` — raises ValueError on a multi-city table
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1295,13 +1298,16 @@ def estimate_rates(events, alpha=DEFAULT_ALPHA):
     far less than alpha hours of exposure is dominated by the network mean, and
     one with far more is dominated by its own data.
     """
-    columns = ["station_id", "hour", "rentals", "exposure_hours", "raw_rate", "rate"]
+    columns = ["city", "station_id", "hour", "rentals", "exposure_hours",
+               "raw_rate", "rate"]
     usable = _usable(events)
     if usable.empty:
         return pd.DataFrame(columns=columns)
 
     working = usable.assign(hour=usable["t_start"].dt.hour)
-    grouped = working.groupby(["station_id", "hour"], as_index=False).agg(
+    # station_id is unique only within a city: 225 ids collide between Paris
+    # and Lyon, so grouping on it alone would merge two different stations.
+    grouped = working.groupby(["city", "station_id", "hour"], as_index=False).agg(
         rentals=("rentals", "sum"),
         minutes=("minutes", "sum"),
     )
@@ -1320,9 +1326,20 @@ def estimate_rates(events, alpha=DEFAULT_ALPHA):
 
 
 def rate_lookup(rates):
-    """{(station_id, hour): rate} for the scorer."""
+    """
+    {(station_id, hour): rate} for the scorer.
+
+    Single-city by contract. station_id is unique only within a city (225 ids are
+    shared between Paris and Lyon), so a two-city table would silently collapse
+    two different stations onto one key. Raise rather than return a wrong answer.
+    """
     if rates.empty:
         return {}
+    cities = set(rates["city"].unique())
+    if len(cities) > 1:
+        raise ValueError(
+            f"rate_lookup needs one city at a time, got {sorted(cities)}; "
+            "station ids are not unique across cities")
     return {(row.station_id, int(row.hour)): float(row.rate)
             for row in rates.itertuples()}
 ```
@@ -1582,7 +1599,8 @@ def spells(events):
         return pd.DataFrame(columns=columns)
 
     rows = []
-    for station_id, group in events.sort_values("t_end").groupby("station_id"):
+    for (_, station_id), group in events.sort_values("t_end").groupby(
+            ["city", "station_id"]):
         latest = group.iloc[-1]
         rented = group[group["rentals"].fillna(0) > 0]
         if rented.empty:
@@ -1608,8 +1626,12 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     if snapshots.empty:
         return pd.DataFrame(columns=list(RANKING_COLUMNS))
 
+    # drop_duplicates, not groupby().last(): GroupBy.last() takes the last
+    # non-null value per column independently, so it can assemble a row from
+    # several timestamps. This takes the whole latest row.
     latest = (snapshots.sort_values("ts")
-              .groupby("station_id", as_index=False).last())
+              .drop_duplicates(subset=["city", "station_id"], keep="last")
+              .reset_index(drop=True))
     latest["gap"] = dock_gap(latest)
 
     idle = spells(events).set_index("station_id")["idle_minutes"]
@@ -1822,7 +1844,8 @@ def label_stations(snapshots):
     if snapshots.empty:
         return pd.DataFrame(columns=columns)
     latest = (snapshots.sort_values("ts")
-              .groupby("station_id", as_index=False).last())
+              .drop_duplicates(subset=["city", "station_id"], keep="last")
+              .reset_index(drop=True))
     out = pd.DataFrame({
         "station_id": latest["station_id"],
         "disabled_bikes": latest["disabled_bikes"].fillna(0).astype(int),
