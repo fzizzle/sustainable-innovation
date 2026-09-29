@@ -24,7 +24,6 @@ lift_over_random in the detector's favour:
    way detect.RateTable never confuses "no data" with "measured zero".
 """
 
-import numpy as np
 import pandas as pd
 
 from velib import detect
@@ -70,18 +69,25 @@ def precision_at_k(ranked, labels, k=20):
 
 
 def baseline_random(labels, k=20, seed=0, trials=200):
-    """Expected precision@k from picking k stations at random."""
+    """
+    Expected precision@k from picking k stations at random, computed
+    analytically rather than simulated.
+
+    Drawing k stations without replacement from a population where a share p
+    is faulty has expected precision exactly p, by linearity of expectation:
+    each of the k draws is marginally a hit with probability p, independent
+    of k or of the population size. There is nothing to sample, so a Monte
+    Carlo estimate here is pure noise on the denominator of every lift
+    (measured at the default trials=200: up to ~1% error on live Lyon data).
+    `seed` and `trials` are accepted and ignored, kept only so existing
+    callers and tests do not need to change.
+    """
     if labels.empty:
         return float("nan")
     values = labels["has_disabled"].to_numpy(dtype=bool)
     if len(values) == 0:
         return float("nan")
-    size = min(k, len(values))
-    rng = np.random.default_rng(seed)
-    return float(np.mean([
-        values[rng.choice(len(values), size=size, replace=False)].mean()
-        for _ in range(trials)
-    ]))
+    return float(values.mean())
 
 
 def evaluate(snapshots, events, rates, k=20, **kwargs):

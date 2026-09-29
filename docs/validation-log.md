@@ -5,6 +5,19 @@ Detector: `velib.detect.rank_stations` (dock gap blended with Kaspi staleness,
 publishes and Vélib' does not — `velib/validate.py` is the only module allowed
 to read it. Evaluation code: `velib.validate.evaluate`.
 
+**A note on stability, read before any number below:** at `k=20`, one station
+is 5 percentage points of precision@20, and the Lyon dataset gains a poll
+every 2 minutes, so the ranking each method produces can shift by a handful
+of stations between two runs minutes apart. Across the three runs in this
+log — spanning roughly one hour of total data collection — `combined`'s
+precision@20 moved from 0.600 to 0.700 to 0.750, and `gap only` from 0.800 to
+0.800 to 0.750, purely from more data accumulating and small changes in which
+stations cross the ranking boundary, not from any code or parameter change.
+Nothing here should be read as a stable measurement yet. Each entry below is
+a snapshot at a point in time, not a verdict — a real conclusion needs many
+more hours of data, ideally spanning different times of day, before the
+numbers stop moving by tenths between re-runs.
+
 ## Correction (2026-09-29): random baseline was scored on the wrong population
 
 The entry below (first run) computed `baseline_random` against every labelled
@@ -135,3 +148,67 @@ parameters were changed to produce this table; only the baseline population
 and the null-handling bug were fixed. The right next step is the same as
 before — accumulate more hours of data, across more of the day, before
 concluding anything about the combined weighting.
+
+## Correction (2026-09-29): random baseline was simulated when it has an exact closed form
+
+`baseline_random` estimated `E[precision@k]` by Monte Carlo (200 trials by
+default). But drawing k stations without replacement from a population where
+a share p is faulty has expected precision exactly p, by linearity of
+expectation — each draw is marginally a hit with probability p, independent
+of k or population size. There is nothing to simulate, and the simulation
+noise (measured up to ~1% error on live Lyon data at the default trial count)
+was landing in the denominator of every reported lift. `baseline_random` now
+returns the population's `has_disabled` mean directly; `seed` and `trials`
+are accepted and ignored so no caller needed to change. The run below uses
+the analytic baseline.
+
+## 2026-09-29, ~13:00–14:07 UTC (about 1h7m of data, 27 polls — analytic baseline, final for this session)
+
+Same `weight_gap=0.5` detector, no parameters changed. ~2 more minutes of
+data accumulated since the previous entry purely from elapsed time.
+
+```
+Lyon rows 12555 | polls 27 | span 2026-09-29 13:00:11.606802+00:00 -> 2026-09-29 14:07:26.019769+00:00
+labelled population: 465 stations, disabled rate 0.3978
+rankable population: 406 stations, disabled rate 0.4163
+
+        method  precision_at_k  lift_over_random
+      combined          0.7500            1.8018
+      gap only          0.7500            1.8018
+staleness only          0.2500            0.6006
+        random          0.4163            1.0000
+```
+
+k=20. `random` is now the exact population rate of the 406-station rankable
+population (0.4163), not a simulated estimate.
+
+### Reading
+
+- **combined and gap-only have converged to the same precision@20 (0.750,
+  lift 1.802).** This is consistent with the stability note at the top of
+  this log, not evidence that the two methods are now equivalent: at k=20 a
+  single station crossing the ranking boundary as the dataset grows by two
+  more polls is enough to move either score by 0.05. Across the three runs
+  logged here, combined has moved 0.600 → 0.700 → 0.750 and gap-only has
+  moved 0.800 → 0.800 → 0.750 — they met in the middle, they did not
+  necessarily become the same detector.
+- **Both now clear the 1.5 "pitch stands" lift threshold**, and for the first
+  time in this log combined is not behind gap-only. On a single reading this
+  looks like the pitch standing, but given the swings above, one run is not
+  enough to call it — this needs to hold up over several more hours and
+  several more snapshots before it is a claim rather than a data point.
+- **staleness-only remains below random** (0.250 precision, lift 0.601),
+  consistent across all three runs.
+
+### Honest read
+
+This is the most favourable reading so far, and it may simply reflect one
+more poll's worth of data moving the ranking rather than a real, stable
+result. Given the instability documented at the top of this log, no
+conclusion should be drawn from this single run — the right next step
+remains the same: keep the poller running, re-run `validate.evaluate`
+after several more hours (ideally spanning different times of day), and
+look for the numbers to settle rather than continue swinging by tenths
+before treating any threshold crossing as a verdict. No parameters were
+retuned to produce this table; only the two bugs described in the
+correction notes above were fixed.

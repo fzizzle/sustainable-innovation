@@ -97,6 +97,20 @@ def test_label_stations_excludes_unknown_disabled_counts():
     assert set(labels["station_id"]) == {"known"}
 
 
+def test_random_baseline_equals_the_population_proportion_exactly():
+    """
+    Expected precision@k from drawing k stations without replacement is
+    exactly the population's faulty proportion, by linearity of expectation
+    -- there is nothing to simulate, so this must hold with no tolerance
+    band, unlike the older Monte-Carlo-era test above.
+    """
+    labels = pd.DataFrame({
+        "station_id": [str(i) for i in range(40)],
+        "has_disabled": [i < 16 for i in range(40)],
+    })
+    assert validate.baseline_random(labels, k=20) == 0.4
+
+
 def test_evaluate_scores_random_baseline_only_on_rankable_stations():
     """
     rank_stations drops stations below min_bikes, so the ranked methods can
