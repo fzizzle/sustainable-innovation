@@ -29,6 +29,9 @@ DEFAULT_WEIGHT_GAP = 0.5
 DEFAULT_MIN_BIKES = 1
 # Beyond this the gap score saturates: 6 dead docks is not twice as urgent as 3.
 GAP_SATURATION = 6.0
+# A station whose last_reported heartbeat is more than this far behind the poll
+# time is flagged as a stale feed reading, not treated as a mechanical fault.
+STALE_FEED_MINUTES = 60
 
 
 class RateTable:
@@ -186,7 +189,7 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
             marks.append("no_last_reported")
         else:
             age = (row.ts - row.last_reported).total_seconds() / 60.0
-            if age > 60:
+            if age > STALE_FEED_MINUTES:
                 marks.append("stale_feed")
         flags.append(",".join(marks))
     latest["flags"] = flags
