@@ -1,0 +1,848 @@
+{
+ "lastUpdatedOther": 1790686337,
+ "ttl": 3600,
+ "data": {
+  "stations": [
+   {
+    "station_id": 213688169,
+    "num_bikes_available": 5,
+    "numBikesAvailable": 5,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 5
+     }
+    ],
+    "num_docks_available": 29,
+    "numDocksAvailable": 29,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683365,
+    "stationCode": "16107",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 19179944124,
+    "num_bikes_available": 10,
+    "numBikesAvailable": 10,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 5
+     },
+     {
+      "ebike": 5
+     }
+    ],
+    "num_docks_available": 17,
+    "numDocksAvailable": 17,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683661,
+    "stationCode": "40001",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 18795078746,
+    "num_bikes_available": 1,
+    "numBikesAvailable": 1,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 1
+     }
+    ],
+    "num_docks_available": 27,
+    "numDocksAvailable": 27,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683718,
+    "stationCode": "32304",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 36255,
+    "num_bikes_available": 3,
+    "numBikesAvailable": 3,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 3
+     }
+    ],
+    "num_docks_available": 18,
+    "numDocksAvailable": 18,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683579,
+    "stationCode": "9020",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 251039991,
+    "num_bikes_available": 9,
+    "numBikesAvailable": 9,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 3
+     },
+     {
+      "ebike": 6
+     }
+    ],
+    "num_docks_available": 16,
+    "numDocksAvailable": 16,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683686,
+    "stationCode": "14111",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 85002689,
+    "num_bikes_available": 1,
+    "numBikesAvailable": 1,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 1
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 58,
+    "numDocksAvailable": 58,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683571,
+    "stationCode": "14014",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 2515829865,
+    "num_bikes_available": 10,
+    "numBikesAvailable": 10,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 10
+     }
+    ],
+    "num_docks_available": 9,
+    "numDocksAvailable": 9,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683642,
+    "stationCode": "32017",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 516709288,
+    "num_bikes_available": 1,
+    "numBikesAvailable": 1,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 1
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 18,
+    "numDocksAvailable": 18,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683397,
+    "stationCode": "11104",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 120827885,
+    "num_bikes_available": 9,
+    "numBikesAvailable": 9,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 5
+     },
+     {
+      "ebike": 4
+     }
+    ],
+    "num_docks_available": 3,
+    "numDocksAvailable": 3,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683416,
+    "stationCode": "8026",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 37874517,
+    "num_bikes_available": 21,
+    "numBikesAvailable": 21,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 6
+     },
+     {
+      "ebike": 15
+     }
+    ],
+    "num_docks_available": 0,
+    "numDocksAvailable": 0,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683591,
+    "stationCode": "6003",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210565680,
+    "num_bikes_available": 4,
+    "numBikesAvailable": 4,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 2
+     },
+     {
+      "ebike": 2
+     }
+    ],
+    "num_docks_available": 26,
+    "numDocksAvailable": 26,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683611,
+    "stationCode": "7002",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210403080,
+    "num_bikes_available": 13,
+    "numBikesAvailable": 13,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 3
+     },
+     {
+      "ebike": 10
+     }
+    ],
+    "num_docks_available": 9,
+    "numDocksAvailable": 9,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683508,
+    "stationCode": "5110",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210561800,
+    "num_bikes_available": 0,
+    "numBikesAvailable": 0,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 16,
+    "numDocksAvailable": 16,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683576,
+    "stationCode": "6108",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 209063434,
+    "num_bikes_available": 8,
+    "numBikesAvailable": 8,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 6
+     },
+     {
+      "ebike": 2
+     }
+    ],
+    "num_docks_available": 22,
+    "numDocksAvailable": 22,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683636,
+    "stationCode": "33006",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 94555589,
+    "num_bikes_available": 0,
+    "numBikesAvailable": 0,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 27,
+    "numDocksAvailable": 27,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683126,
+    "stationCode": "42016",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 501862076,
+    "num_bikes_available": 2,
+    "numBikesAvailable": 2,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 1
+     },
+     {
+      "ebike": 1
+     }
+    ],
+    "num_docks_available": 20,
+    "numDocksAvailable": 20,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683244,
+    "stationCode": "25006",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 17486274358,
+    "num_bikes_available": 15,
+    "numBikesAvailable": 15,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 5
+     },
+     {
+      "ebike": 10
+     }
+    ],
+    "num_docks_available": 22,
+    "numDocksAvailable": 22,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683431,
+    "stationCode": "30002",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 19331959862,
+    "num_bikes_available": 5,
+    "numBikesAvailable": 5,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 3
+     },
+     {
+      "ebike": 2
+     }
+    ],
+    "num_docks_available": 22,
+    "numDocksAvailable": 22,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683573,
+    "stationCode": "40011",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210566542,
+    "num_bikes_available": 52,
+    "numBikesAvailable": 52,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 25
+     },
+     {
+      "ebike": 27
+     }
+    ],
+    "num_docks_available": 8,
+    "numDocksAvailable": 8,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683713,
+    "stationCode": "7003",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 85043758,
+    "num_bikes_available": 6,
+    "numBikesAvailable": 6,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 6
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 27,
+    "numDocksAvailable": 27,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683311,
+    "stationCode": "17041",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 82405965,
+    "num_bikes_available": 30,
+    "numBikesAvailable": 30,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 29
+     },
+     {
+      "ebike": 1
+     }
+    ],
+    "num_docks_available": 12,
+    "numDocksAvailable": 12,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683714,
+    "stationCode": "11025",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 213682736,
+    "num_bikes_available": 1,
+    "numBikesAvailable": 1,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 1
+     }
+    ],
+    "num_docks_available": 51,
+    "numDocksAvailable": 51,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683636,
+    "stationCode": "15047",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000559,
+    "num_bikes_available": 11,
+    "numBikesAvailable": 11,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 11
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 28,
+    "numDocksAvailable": 28,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683654,
+    "stationCode": "17026",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 37815204,
+    "num_bikes_available": 7,
+    "numBikesAvailable": 7,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 7
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 23,
+    "numDocksAvailable": 23,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683626,
+    "stationCode": "12109",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210405211,
+    "num_bikes_available": 16,
+    "numBikesAvailable": 16,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 10
+     },
+     {
+      "ebike": 6
+     }
+    ],
+    "num_docks_available": 2,
+    "numDocksAvailable": 2,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683692,
+    "stationCode": "6021",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 16560752067,
+    "num_bikes_available": 5,
+    "numBikesAvailable": 5,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 3
+     },
+     {
+      "ebike": 2
+     }
+    ],
+    "num_docks_available": 25,
+    "numDocksAvailable": 25,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683606,
+    "stationCode": "15202",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 66491398,
+    "num_bikes_available": 15,
+    "numBikesAvailable": 15,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 8
+     },
+     {
+      "ebike": 7
+     }
+    ],
+    "num_docks_available": 33,
+    "numDocksAvailable": 33,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683546,
+    "stationCode": "13007",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 20364431108,
+    "num_bikes_available": 22,
+    "numBikesAvailable": 22,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 12
+     },
+     {
+      "ebike": 10
+     }
+    ],
+    "num_docks_available": 13,
+    "numDocksAvailable": 13,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683670,
+    "stationCode": "42208",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210397939,
+    "num_bikes_available": 13,
+    "numBikesAvailable": 13,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 1
+     },
+     {
+      "ebike": 12
+     }
+    ],
+    "num_docks_available": 4,
+    "numDocksAvailable": 4,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683626,
+    "stationCode": "5016",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 43195240,
+    "num_bikes_available": 25,
+    "numBikesAvailable": 25,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 22
+     },
+     {
+      "ebike": 3
+     }
+    ],
+    "num_docks_available": 0,
+    "numDocksAvailable": 0,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683713,
+    "stationCode": "21010",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000581,
+    "num_bikes_available": 21,
+    "numBikesAvailable": 21,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 19
+     },
+     {
+      "ebike": 2
+     }
+    ],
+    "num_docks_available": 13,
+    "numDocksAvailable": 13,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683645,
+    "stationCode": "13101",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 13105968,
+    "num_bikes_available": 1,
+    "numBikesAvailable": 1,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 1
+     }
+    ],
+    "num_docks_available": 19,
+    "numDocksAvailable": 19,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683486,
+    "stationCode": "14108",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 653208733,
+    "num_bikes_available": 0,
+    "numBikesAvailable": 0,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 37,
+    "numDocksAvailable": 37,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683696,
+    "stationCode": "31024",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 78348185,
+    "num_bikes_available": 2,
+    "numBikesAvailable": 2,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 2
+     },
+     {
+      "ebike": 0
+     }
+    ],
+    "num_docks_available": 46,
+    "numDocksAvailable": 46,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683673,
+    "stationCode": "21108",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000536,
+    "num_bikes_available": 32,
+    "numBikesAvailable": 32,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 18
+     },
+     {
+      "ebike": 14
+     }
+    ],
+    "num_docks_available": 3,
+    "numDocksAvailable": 3,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683679,
+    "stationCode": "2022",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 129094535,
+    "num_bikes_available": 3,
+    "numBikesAvailable": 3,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 1
+     },
+     {
+      "ebike": 2
+     }
+    ],
+    "num_docks_available": 37,
+    "numDocksAvailable": 37,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683581,
+    "stationCode": "17044",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000612,
+    "num_bikes_available": 8,
+    "numBikesAvailable": 8,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 1
+     },
+     {
+      "ebike": 7
+     }
+    ],
+    "num_docks_available": 33,
+    "numDocksAvailable": 33,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683660,
+    "stationCode": "19033",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 17486876370,
+    "num_bikes_available": 1,
+    "numBikesAvailable": 1,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 0
+     },
+     {
+      "ebike": 1
+     }
+    ],
+    "num_docks_available": 19,
+    "numDocksAvailable": 19,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683254,
+    "stationCode": "21326",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 599135701,
+    "num_bikes_available": 2,
+    "numBikesAvailable": 2,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 1
+     },
+     {
+      "ebike": 1
+     }
+    ],
+    "num_docks_available": 42,
+    "numDocksAvailable": 42,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683701,
+    "stationCode": "20143",
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 102747146,
+    "num_bikes_available": 10,
+    "numBikesAvailable": 10,
+    "num_bikes_available_types": [
+     {
+      "mechanical": 7
+     },
+     {
+      "ebike": 3
+     }
+    ],
+    "num_docks_available": 7,
+    "numDocksAvailable": 7,
+    "is_installed": 1,
+    "is_returning": 1,
+    "is_renting": 1,
+    "last_reported": 1790683556,
+    "stationCode": "43002",
+    "station_opening_hours": null
+   }
+  ]
+ }
+}

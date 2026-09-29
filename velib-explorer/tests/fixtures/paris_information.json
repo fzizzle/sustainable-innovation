@@ -1,0 +1,440 @@
+{
+ "lastUpdatedOther": 1790686337,
+ "ttl": 3600,
+ "data": {
+  "stations": [
+   {
+    "station_id": 213688169,
+    "stationCode": "16107",
+    "name": "Benjamin Godard - Victor Hugo",
+    "lat": 48.865983,
+    "lon": 2.275725,
+    "capacity": 35,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 19179944124,
+    "stationCode": "40001",
+    "name": "Hôpital Mondor",
+    "lat": 48.798922410229,
+    "lon": 2.4537451531298,
+    "capacity": 28,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 18795078746,
+    "stationCode": "32304",
+    "name": "Charcot - Benfleet",
+    "lat": 48.878370277021,
+    "lon": 2.440523876268,
+    "capacity": 28,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 36255,
+    "stationCode": "9020",
+    "name": "Toudouze - Clauzel",
+    "lat": 48.87929591733507,
+    "lon": 2.3373600840568547,
+    "capacity": 21,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 251039991,
+    "stationCode": "14111",
+    "name": "Cassini - Denfert-Rochereau",
+    "lat": 48.837525839067,
+    "lon": 2.3360354080796,
+    "capacity": 25,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 85002689,
+    "stationCode": "14014",
+    "name": "Jourdan - Stade Charléty",
+    "lat": 48.819428333369,
+    "lon": 2.3433353751898,
+    "capacity": 60,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 2515829865,
+    "stationCode": "32017",
+    "name": "Basilique",
+    "lat": 48.93626891059109,
+    "lon": 2.3588666820200914,
+    "capacity": 22,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 516709288,
+    "stationCode": "11104",
+    "name": "Charonne - Robert et Sonia Delaunay",
+    "lat": 48.855907555969,
+    "lon": 2.3925706744194,
+    "capacity": 20,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 120827885,
+    "stationCode": "8026",
+    "name": "Messine - Place Du Pérou",
+    "lat": 48.875448033960744,
+    "lon": 2.315508019010038,
+    "capacity": 12,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 37874517,
+    "stationCode": "6003",
+    "name": "Saint-Sulpice",
+    "lat": 48.85165383178419,
+    "lon": 2.3308077827095985,
+    "capacity": 21,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210565680,
+    "stationCode": "7002",
+    "name": "Vaneau - Sèvres",
+    "lat": 48.848563233059,
+    "lon": 2.3204218259346,
+    "capacity": 35,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210403080,
+    "stationCode": "5110",
+    "name": "Lacépède - Monge",
+    "lat": 48.84389286531899,
+    "lon": 2.3519663885235786,
+    "capacity": 23,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210561800,
+    "stationCode": "6108",
+    "name": "Saint-Romain - Cherche-Midi",
+    "lat": 48.84708159081946,
+    "lon": 2.321374788880348,
+    "capacity": 17,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 209063434,
+    "stationCode": "33006",
+    "name": "André Karman - République",
+    "lat": 48.91039875761846,
+    "lon": 2.3851355910301213,
+    "capacity": 31,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 94555589,
+    "stationCode": "42016",
+    "name": "Pierre et Marie Curie - Maurice Thorez",
+    "lat": 48.81580226360801,
+    "lon": 2.376804985105991,
+    "capacity": 27,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 501862076,
+    "stationCode": "25006",
+    "name": "Place Nelson Mandela",
+    "lat": 48.862453313908,
+    "lon": 2.1961666225454,
+    "capacity": 22,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 17486274358,
+    "stationCode": "30002",
+    "name": "Jean Rostand - Paul Vaillant Couturier",
+    "lat": 48.908168131015,
+    "lon": 2.4530601033354,
+    "capacity": 40,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 19331959862,
+    "stationCode": "40011",
+    "name": "Bas du Mont-Mesly",
+    "lat": 48.779751,
+    "lon": 2.460837,
+    "capacity": 27,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210566542,
+    "stationCode": "7003",
+    "name": "Square Boucicaut",
+    "lat": 48.851296433665276,
+    "lon": 2.325061820447445,
+    "capacity": 60,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 85043758,
+    "stationCode": "17041",
+    "name": "Guersant - Gouvion-Saint-Cyr",
+    "lat": 48.88287775178599,
+    "lon": 2.287667370814871,
+    "capacity": 36,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 82405965,
+    "stationCode": "11025",
+    "name": "Froment - Bréguet",
+    "lat": 48.8570414504784,
+    "lon": 2.37289470306807,
+    "capacity": 43,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 213682736,
+    "stationCode": "15047",
+    "name": "Morillons - Dantzig",
+    "lat": 48.83310149953933,
+    "lon": 2.299380004405976,
+    "capacity": 52,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000559,
+    "stationCode": "17026",
+    "name": "Jouffroy d'Abbans - Wagram",
+    "lat": 48.881973298352,
+    "lon": 2.301132157445,
+    "capacity": 40,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 37815204,
+    "stationCode": "12109",
+    "name": "Mairie du 12ème",
+    "lat": 48.840855311763,
+    "lon": 2.3875549435616,
+    "capacity": 30,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210405211,
+    "stationCode": "6021",
+    "name": "Beaux-Arts - Bonaparte",
+    "lat": 48.856451985396,
+    "lon": 2.3348518833518,
+    "capacity": 20,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 16560752067,
+    "stationCode": "15202",
+    "name": "Bracion - Périphérique",
+    "lat": 48.826103771275,
+    "lon": 2.3004549373748,
+    "capacity": 30,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 66491398,
+    "stationCode": "13007",
+    "name": "Le Brun - Gobelins",
+    "lat": 48.835092787824,
+    "lon": 2.3534681351338,
+    "capacity": 48,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 20364431108,
+    "stationCode": "42208",
+    "name": "Place des Marseillais",
+    "lat": 48.826605522232,
+    "lon": 2.4059119927899,
+    "capacity": 35,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 210397939,
+    "stationCode": "5016",
+    "name": "Thouin - Cardinal Lemoine",
+    "lat": 48.845047166615,
+    "lon": 2.3494647851273,
+    "capacity": 17,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 43195240,
+    "stationCode": "21010",
+    "name": "Silly - Galliéni",
+    "lat": 48.835583838706,
+    "lon": 2.2325500845909,
+    "capacity": 25,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000581,
+    "stationCode": "13101",
+    "name": "Croulebarde - Corvisart",
+    "lat": 48.830981659316855,
+    "lon": 2.3481646925210953,
+    "capacity": 34,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 13105968,
+    "stationCode": "14108",
+    "name": "Le Brix et Mesmin - Jourdan",
+    "lat": 48.82234096593411,
+    "lon": 2.327861653302471,
+    "capacity": 21,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 653208733,
+    "stationCode": "31024",
+    "name": "Romainville - Vaillant-Couturier",
+    "lat": 48.86785,
+    "lon": 2.446748,
+    "capacity": 38,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 78348185,
+    "stationCode": "21108",
+    "name": "Mairie de Clichy",
+    "lat": 48.903653634661,
+    "lon": 2.3059353232384,
+    "capacity": 51,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000536,
+    "stationCode": "2022",
+    "name": "Saint-Fiacre - Poissonière",
+    "lat": 48.870828911558,
+    "lon": 2.3459213599563,
+    "capacity": 35,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 129094535,
+    "stationCode": "17044",
+    "name": "Porte de Saint-Ouen - Bessières",
+    "lat": 48.89792240854517,
+    "lon": 2.32851451022192,
+    "capacity": 42,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 54000612,
+    "stationCode": "19033",
+    "name": "Cambrai - Benjamin Constant",
+    "lat": 48.89594736851349,
+    "lon": 2.381133802246315,
+    "capacity": 43,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 17486876370,
+    "stationCode": "21326",
+    "name": "Moulin de Pierre - Abbé Grégoire",
+    "lat": 48.822036188382,
+    "lon": 2.2754641655975,
+    "capacity": 20,
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 599135701,
+    "stationCode": "20143",
+    "name": "Ramponeau - Belleville",
+    "lat": 48.871031137596,
+    "lon": 2.379056852114,
+    "capacity": 44,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   },
+   {
+    "station_id": 102747146,
+    "stationCode": "43002",
+    "name": "Lagny - Victor Basch",
+    "lat": 48.84884147189881,
+    "lon": 2.426325418925233,
+    "capacity": 26,
+    "rental_methods": [
+     "CREDITCARD"
+    ],
+    "station_opening_hours": null
+   }
+  ]
+ }
+}

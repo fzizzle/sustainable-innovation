@@ -1,0 +1,752 @@
+{
+ "last_updated": "2026-09-29T12:53:02.042Z",
+ "ttl": 300,
+ "version": "3.0",
+ "data": {
+  "stations": [
+   {
+    "station_id": "1024",
+    "name": [
+     {
+      "text": "ROUVILLE",
+      "language": "fr"
+     },
+     {
+      "text": "ROUVILLE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.769684,
+    "lon": 4.824607,
+    "address": "PLACE ROUVILLE",
+    "capacity": 17
+   },
+   {
+    "station_id": "1",
+    "name": [
+     {
+      "text": "WOOSTOWER 2025",
+      "language": "fr"
+     },
+     {
+      "text": "WOOSTOWER 2025",
+      "language": "en"
+     }
+    ],
+    "lat": 45.72463,
+    "lon": 4.829195,
+    "address": "Borne évènementielle n°1",
+    "capacity": 6
+   },
+   {
+    "station_id": "3079",
+    "name": [
+     {
+      "text": "PLACE LOUISE",
+      "language": "fr"
+     },
+     {
+      "text": "PLACE LOUISE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.75118,
+    "lon": 4.884795,
+    "address": "4 PLACE LOUISE",
+    "capacity": 16
+   },
+   {
+    "station_id": "1031",
+    "name": [
+     {
+      "text": "PLACE DE LA PAIX",
+      "language": "fr"
+     },
+     {
+      "text": "PLACE DE LA PAIX",
+      "language": "en"
+     }
+    ],
+    "lat": 45.768023,
+    "lon": 4.831733,
+    "address": "Place de la Paix - En face de La Poste",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 20
+   },
+   {
+    "station_id": "3080",
+    "name": [
+     {
+      "text": "PART-DIEU / VILLETTE",
+      "language": "fr"
+     },
+     {
+      "text": "PART-DIEU / VILLETTE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.760042,
+    "lon": 4.861734,
+    "address": "55 RUE DE LA VILLETTE",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 30
+   },
+   {
+    "station_id": "1032",
+    "name": [
+     {
+      "text": "PIZAY",
+      "language": "fr"
+     },
+     {
+      "text": "PIZAY",
+      "language": "en"
+     }
+    ],
+    "lat": 45.767165,
+    "lon": 4.836334,
+    "address": "17 RUE PIZAY",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 22
+   },
+   {
+    "station_id": "3081",
+    "name": [
+     {
+      "text": "PART-DIEU / FRANCFORT",
+      "language": "fr"
+     },
+     {
+      "text": "PART-DIEU / FRANCFORT",
+      "language": "en"
+     }
+    ],
+    "lat": 45.760689,
+    "lon": 4.863069,
+    "address": "44 RUE MAURICE FLANDIN 69003 LYON",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 28
+   },
+   {
+    "station_id": "1034",
+    "name": [
+     {
+      "text": "CARMÉLITES",
+      "language": "fr"
+     },
+     {
+      "text": "CARMÉLITES",
+      "language": "en"
+     }
+    ],
+    "lat": 45.770006,
+    "lon": 4.829274,
+    "address": "30 MONTEE DES CARMELITES",
+    "capacity": 16
+   },
+   {
+    "station_id": "3082",
+    "name": [
+     {
+      "text": "SAXE / MONCEY",
+      "language": "fr"
+     },
+     {
+      "text": "SAXE / MONCEY",
+      "language": "en"
+     }
+    ],
+    "lat": 45.757578,
+    "lon": 4.846117,
+    "address": "33 RUE MONCEY",
+    "capacity": 28
+   },
+   {
+    "station_id": "1035",
+    "name": [
+     {
+      "text": "QUAI LASSAGNE",
+      "language": "fr"
+     },
+     {
+      "text": "QUAI LASSAGNE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.772191,
+    "lon": 4.837917,
+    "address": "3 QUAI ANDRE LASSAGNE",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 16
+   },
+   {
+    "station_id": "3083",
+    "name": [
+     {
+      "text": "LES HALLES",
+      "language": "fr"
+     },
+     {
+      "text": "LES HALLES",
+      "language": "en"
+     }
+    ],
+    "lat": 45.761595,
+    "lon": 4.850477,
+    "address": "118 RUE MONCEY",
+    "capacity": 18
+   },
+   {
+    "station_id": "3084",
+    "name": [
+     {
+      "text": "DESAIX",
+      "language": "fr"
+     },
+     {
+      "text": "DESAIX",
+      "language": "en"
+     }
+    ],
+    "lat": 45.757268,
+    "lon": 4.855193,
+    "address": "143 RUE PAUL BERT",
+    "capacity": 28
+   },
+   {
+    "station_id": "1036",
+    "name": [
+     {
+      "text": "AVEYRON",
+      "language": "fr"
+     },
+     {
+      "text": "AVEYRON",
+      "language": "en"
+     }
+    ],
+    "lat": 45.774366,
+    "lon": 4.832716,
+    "address": "158 BVD DE LA CROIX-ROUSSE",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 17
+   },
+   {
+    "station_id": "3085",
+    "name": [
+     {
+      "text": "SACRE COEUR",
+      "language": "fr"
+     },
+     {
+      "text": "SACRE COEUR",
+      "language": "en"
+     }
+    ],
+    "lat": 45.757864,
+    "lon": 4.868337,
+    "address": "66 RUE ANTOINE CHARIAL",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 16
+   },
+   {
+    "station_id": "1037",
+    "name": [
+     {
+      "text": "CHAZETTE LASSAGNE",
+      "language": "fr"
+     },
+     {
+      "text": "CHAZETTE LASSAGNE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.77291,
+    "lon": 4.837315,
+    "address": "",
+    "capacity": 20
+   },
+   {
+    "station_id": "3086",
+    "name": [
+     {
+      "text": "FEUILLAT / LACASSAGNE",
+      "language": "fr"
+     },
+     {
+      "text": "FEUILLAT / LACASSAGNE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.749563,
+    "lon": 4.875934,
+    "address": "76 AV. LACASSAGNE",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 16
+   },
+   {
+    "station_id": "3087",
+    "name": [
+     {
+      "text": "PART-DIEU / GARIBALDI",
+      "language": "fr"
+     },
+     {
+      "text": "PART-DIEU / GARIBALDI",
+      "language": "en"
+     }
+    ],
+    "lat": 45.762768,
+    "lon": 4.852563,
+    "address": "4 BVD EUGENE DERUELLE",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 20
+   },
+   {
+    "station_id": "3088",
+    "name": [
+     {
+      "text": "PLACE GUICHARD",
+      "language": "fr"
+     },
+     {
+      "text": "PLACE GUICHARD",
+      "language": "en"
+     }
+    ],
+    "lat": 45.75882,
+    "lon": 4.846453,
+    "address": "65 RUE MAZENOD",
+    "capacity": 16
+   },
+   {
+    "station_id": "3089",
+    "name": [
+     {
+      "text": "TRARIEUX / LACASSAGNE",
+      "language": "fr"
+     },
+     {
+      "text": "TRARIEUX / LACASSAGNE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.745304,
+    "lon": 4.888964,
+    "address": "221 AV. LACASSAGNE",
+    "capacity": 24
+   },
+   {
+    "station_id": "3090",
+    "name": [
+     {
+      "text": "VINATIER",
+      "language": "fr"
+     },
+     {
+      "text": "VINATIER",
+      "language": "en"
+     }
+    ],
+    "lat": 45.741922,
+    "lon": 4.894068,
+    "address": "",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 20
+   },
+   {
+    "station_id": "3091",
+    "name": [
+     {
+      "text": "HOPITAL NEUROLOGIQUE",
+      "language": "fr"
+     },
+     {
+      "text": "HOPITAL NEUROLOGIQUE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.748286,
+    "lon": 4.896975,
+    "address": "54 BVD PINEL",
+    "capacity": 19
+   },
+   {
+    "station_id": "3094",
+    "name": [
+     {
+      "text": "VILLETTE",
+      "language": "fr"
+     },
+     {
+      "text": "VILLETTE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.757808,
+    "lon": 4.861512,
+    "address": "74 RUE DE LA VILLETTE",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 38
+   },
+   {
+    "station_id": "3097",
+    "name": [
+     {
+      "text": "AUGAGNEUR / FOSSE AUX OURS",
+      "language": "fr"
+     },
+     {
+      "text": "AUGAGNEUR / FOSSE AUX OURS",
+      "language": "en"
+     }
+    ],
+    "lat": 45.7566535,
+    "lon": 4.8404787,
+    "address": "28 QUAI VICTOR AUGAGNEUR",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 40
+   },
+   {
+    "station_id": "3099",
+    "name": [
+     {
+      "text": "PLACE SAINTE ANNE",
+      "language": "fr"
+     },
+     {
+      "text": "PLACE SAINTE ANNE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.757042,
+    "lon": 4.86532,
+    "address": "10 PLACE SAINTE ANNE",
+    "capacity": 18
+   },
+   {
+    "station_id": "3100",
+    "name": [
+     {
+      "text": "SISLEY / DAUPHINE",
+      "language": "fr"
+     },
+     {
+      "text": "SISLEY / DAUPHINE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.7524835251712,
+    "lon": 4.8687553636982,
+    "address": "61 RUE DU DAUPHINE",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 17
+   },
+   {
+    "station_id": "3101",
+    "name": [
+     {
+      "text": "PATINOIRE BARABAN",
+      "language": "fr"
+     },
+     {
+      "text": "PATINOIRE BARABAN",
+      "language": "en"
+     }
+    ],
+    "lat": 45.762055,
+    "lon": 4.868486,
+    "address": "55 RUE DE BARABAN",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 20
+   },
+   {
+    "station_id": "3102",
+    "name": [
+     {
+      "text": "DOCTEUR LONG / CAILLE",
+      "language": "fr"
+     },
+     {
+      "text": "DOCTEUR LONG / CAILLE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.75254,
+    "lon": 4.894272,
+    "address": "135 COURS DOCTEUR LONG",
+    "capacity": 16
+   },
+   {
+    "station_id": "3103",
+    "name": [
+     {
+      "text": "PLACE DANTON",
+      "language": "fr"
+     },
+     {
+      "text": "PLACE DANTON",
+      "language": "en"
+     }
+    ],
+    "lat": 45.75485,
+    "lon": 4.857488,
+    "address": "3 PLACE DANTON",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 18
+   },
+   {
+    "station_id": "3138",
+    "name": [
+     {
+      "text": "VIVIER MERLE / PAUL BERT OUEST",
+      "language": "fr"
+     },
+     {
+      "text": "VIVIER MERLE / PAUL BERT OUEST",
+      "language": "en"
+     }
+    ],
+    "lat": 45.757484,
+    "lon": 4.858386,
+    "address": "Devant l'hôtel IBIS",
+    "capacity": 19
+   },
+   {
+    "station_id": "35001",
+    "name": [
+     {
+      "text": "ST GERMAIN AU MONT D'OR",
+      "language": "fr"
+     },
+     {
+      "text": "ST GERMAIN AU MONT D'OR",
+      "language": "en"
+     }
+    ],
+    "lat": 45.887541,
+    "lon": 4.803999,
+    "address": "",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 15
+   },
+   {
+    "station_id": "13500",
+    "name": [
+     {
+      "text": "CHASSIEU - GENAS / PROGRES",
+      "language": "fr"
+     },
+     {
+      "text": "CHASSIEU - GENAS / PROGRES",
+      "language": "en"
+     }
+    ],
+    "lat": 45.738173,
+    "lon": 4.969598,
+    "address": "Route de Genas angle rue du progrès 69680 Chassieu",
+    "capacity": 12
+   },
+   {
+    "station_id": "34001",
+    "name": [
+     {
+      "text": "NEUVILLE - QUAI PASTEUR",
+      "language": "fr"
+     },
+     {
+      "text": "NEUVILLE - QUAI PASTEUR",
+      "language": "en"
+     }
+    ],
+    "lat": 45.876622,
+    "lon": 4.838578,
+    "address": "",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 20
+   },
+   {
+    "station_id": "34002",
+    "name": [
+     {
+      "text": "NEUVILLE - STADE",
+      "language": "fr"
+     },
+     {
+      "text": "NEUVILLE - STADE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.870877,
+    "lon": 4.839595,
+    "address": "",
+    "capacity": 15
+   },
+   {
+    "station_id": "33001",
+    "name": [
+     {
+      "text": "ALBIGNY - GARE",
+      "language": "fr"
+     },
+     {
+      "text": "ALBIGNY - GARE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.874978,
+    "lon": 4.833024,
+    "address": "",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 18
+   },
+   {
+    "station_id": "32001",
+    "name": [
+     {
+      "text": "COUZON - CENTRE",
+      "language": "fr"
+     },
+     {
+      "text": "COUZON - CENTRE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.846034,
+    "lon": 4.832409,
+    "address": "",
+    "capacity": 17
+   },
+   {
+    "station_id": "30001",
+    "name": [
+     {
+      "text": "RILLIEUX - CANELLAS",
+      "language": "fr"
+     },
+     {
+      "text": "RILLIEUX - CANELLAS",
+      "language": "en"
+     }
+    ],
+    "lat": 45.805207,
+    "lon": 4.88477,
+    "address": "",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 12
+   },
+   {
+    "station_id": "30002",
+    "name": [
+     {
+      "text": "RILLIEUX - LOUP PENDU",
+      "language": "fr"
+     },
+     {
+      "text": "RILLIEUX - LOUP PENDU",
+      "language": "en"
+     }
+    ],
+    "lat": 45.816751,
+    "lon": 4.888719,
+    "address": "",
+    "capacity": 20
+   },
+   {
+    "station_id": "28001",
+    "name": [
+     {
+      "text": "FONTAINES S/S - QUAI SIMON",
+      "language": "fr"
+     },
+     {
+      "text": "FONTAINES S/S - QUAI SIMON",
+      "language": "en"
+     }
+    ],
+    "lat": 45.832495,
+    "lon": 4.848795,
+    "address": "",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 20
+   },
+   {
+    "station_id": "28002",
+    "name": [
+     {
+      "text": "FONTAINES S/S - GAMBETTA",
+      "language": "fr"
+     },
+     {
+      "text": "FONTAINES S/S - GAMBETTA",
+      "language": "en"
+     }
+    ],
+    "lat": 45.835406,
+    "lon": 4.8457,
+    "address": "",
+    "capacity": 20
+   },
+   {
+    "station_id": "27001",
+    "name": [
+     {
+      "text": "COLLONGES - GARE",
+      "language": "fr"
+     },
+     {
+      "text": "COLLONGES - GARE",
+      "language": "en"
+     }
+    ],
+    "lat": 45.830874,
+    "lon": 4.846988,
+    "address": "",
+    "rental_methods": [
+     "creditcard"
+    ],
+    "capacity": 24
+   }
+  ]
+ }
+}
