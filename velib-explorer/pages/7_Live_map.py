@@ -111,7 +111,8 @@ def render_live():
         extra = f"\n⚑ {row['flags']}" if row["flags"] else ""
         return (f"{row['station_name']}\nsuspicion {row['pct']}%\n"
                 f"~{row['broken_estimate']} unrentable (broken bike or dock)\n"
-                f"stale {row['idle_min']} min\n"
+                f"idle {row['idle_min']} min · turnover ≈{row['rate_per_hour']:.1f}/hr\n"
+                f"→ ≈{row['expected_rentals']:.1f} rentals expected in that gap, 0 seen\n"
                 f"{row['bikes']} bikes / {row['capacity']} docks{extra}")
 
     cf["tip"] = cf.apply(_tip, axis=1)
@@ -143,6 +144,12 @@ with st.expander("How this is calculated"):
         "- **Staleness** `s = 1 − exp(−μ·t)` — the probability a would-be renter "
         "arrived during the station's no-rental spell (μ = rentals/hour for this "
         "station-hour, t = minutes idle).\n"
+        "- **Turnover (puts the idle spell to scale)** — the tooltip shows μ "
+        "(`rentals/hr`) and the **expected rentals** `μ·t` during the idle gap. "
+        "A 30-minute idle at a station that normally turns over ~1 bike/hr is only "
+        "~0.5 expected rentals — probably just *unused*, not stale; the same idle "
+        "where ~6 rentals were expected is the suspicious case. Staleness is "
+        "exactly `1 − exp(−expected)`.\n"
         "- **Likelihood (colour)** `L = w·gap_score + (1−w)·s`, where `w` is the "
         "sidebar weight. A **relative suspicion index in [0,1], not a calibrated "
         "probability** — and because Vélib' publishes no disabled-bike counts it "

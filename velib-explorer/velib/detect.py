@@ -21,8 +21,8 @@ import pandas as pd
 
 RANKING_COLUMNS = (
     "station_id", "city", "station_name", "lat", "lon", "bikes", "capacity",
-    "gap", "idle_minutes", "staleness", "gap_score", "score", "suspect_bikes",
-    "flags",
+    "gap", "idle_minutes", "staleness", "rate_per_hour", "expected_rentals",
+    "gap_score", "score", "suspect_bikes", "flags",
 )
 CERTAINTY_COLUMNS = RANKING_COLUMNS + ("likelihood", "broken_estimate")
 
@@ -179,6 +179,18 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
         staleness_score(m, s, h, rate_table)
         for m, s, h in zip(latest["idle_minutes"], latest["station_id"], hours)
     ]
+
+    # Turnover, exposed so the idle spell can be read to scale: rate_per_hour is
+    # the demand mu used for staleness, and expected_rentals = mu * idle_hours is
+    # the staleness exponent (staleness = 1 - exp(-expected_rentals)). A long idle
+    # at a low-turnover station means few expected rentals, so it is unremarkable;
+    # the same idle where many rentals were expected is the suspicious case.
+    latest["rate_per_hour"] = [
+        float(rate_table.resolve(s, int(h)))
+        for s, h in zip(latest["station_id"], hours)
+    ]
+    latest["expected_rentals"] = (
+        latest["rate_per_hour"] * (latest["idle_minutes"] / 60.0)).astype(float)
 
     gap_positive = latest["gap"].astype("Float64").fillna(0).clip(lower=0)
     latest["gap_score"] = (gap_positive / gap_saturation).clip(upper=1.0).astype(float)

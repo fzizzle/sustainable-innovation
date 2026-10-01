@@ -178,6 +178,31 @@ def test_empty_input_returns_the_ranking_schema():
     assert list(out.columns) == list(detect.RANKING_COLUMNS)
 
 
+def test_rank_exposes_turnover_scale():
+    """rate_per_hour is mu; expected_rentals = mu * idle_hours is the staleness
+    exponent, so the idle spell can be read against how busy the station is."""
+    # bikes constant -> no rentals inferred -> idle spans the whole 60-min window
+    snaps = frame([snap(0, bikes=5, docks=10, capacity=20, station="1"),
+                   snap(60, bikes=5, docks=10, capacity=20, station="1")])
+    events = rentals.infer_events(snaps)
+    ranked = detect.rank_stations(snaps, events, {("1", 8): 6.0}, min_bikes=0)
+    row = ranked.iloc[0]
+    assert row["idle_minutes"] == pytest.approx(60.0)
+    assert row["rate_per_hour"] == pytest.approx(6.0)
+    assert row["expected_rentals"] == pytest.approx(6.0)        # 6/hr over 1h
+    assert row["staleness"] == pytest.approx(1 - math.exp(-6))  # 1 - exp(-expected)
+
+
+def test_turnover_is_zero_without_demand_data():
+    snaps = frame([snap(0, bikes=5, docks=10, capacity=20, station="1"),
+                   snap(60, bikes=5, docks=10, capacity=20, station="1")])
+    events = rentals.infer_events(snaps)
+    row = detect.rank_stations(snaps, events, {}, min_bikes=0).iloc[0]
+    assert row["rate_per_hour"] == pytest.approx(0.0)
+    assert row["expected_rentals"] == pytest.approx(0.0)
+    assert row["staleness"] == pytest.approx(0.0)
+
+
 def test_rank_stations_refuses_a_multi_city_frame():
     """
     station_id is unique only within a city -- 225 ids are shared between
