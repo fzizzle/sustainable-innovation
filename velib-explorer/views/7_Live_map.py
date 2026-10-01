@@ -99,7 +99,10 @@ def render_station_day(station, snaps, events, as_of):
              ("Returns seen", moves["returns"].sum()),
              ("Sat all day, at most", history.sat_all_day(slots))]),
             unsafe_allow_html=True)
-        ui.chart(ui.station_day_figure(slots, moves))
+        # On a flagged station, its unaccounted docks are the flagged ones.
+        flagged_since = (history.unaccounted_since(slots)
+                         if station["is_flagged"] else None)
+        ui.chart(ui.station_day_figure(slots, moves, flagged_since))
         uncounted = int(moves["uncounted"].sum())
         set_aside = (f" {uncounted} poll intervals were set aside as ambiguous "
                      "(a rebalancing van, a capacity change, or the station not "
@@ -114,6 +117,9 @@ def render_station_day(station, snaps, events, as_of):
             "is taken to be the most recent arrival. A row that holds a bike all "
             "day is therefore the *most* that could have sat there untouched, "
             "not proof that one did. A blank column is a break in collection. "
+            "On a flagged station the docks that are flagged are drawn in red "
+            "for as long as they have been unaccounted for, and labelled at the "
+            "end of their row. "
             "Rentals and returns are a floor — a rental and a return inside the "
             "same minute cancel out." + set_aside)
 
@@ -175,8 +181,10 @@ def render_live():
         (flagged_df["likelihood"] * flagged_df["broken_estimate"]).sum()))
 
     cols = st.columns(4)
+    flagged_docks = int(flagged_df["broken_estimate"].sum())
     cols[0].metric("Flagged to visit", f"{len(flagged_df)}",
-                   f"≥{confidence:.0%} · held ≥{int(min_persist)} polls",
+                   f"{ui.docks_label(flagged_docks)} · ≥{confidence:.0%} · "
+                   f"held ≥{int(min_persist)} polls",
                    delta_color="off", delta_arrow="off")
     cols[1].metric(
         "Weighted units", f"{expected_broken}",
@@ -225,13 +233,28 @@ def render_live():
     cf[list(ui.LIVE_TOOLTIP_FIELDS)] = cf.apply(ui.live_tooltip_fields, axis=1)
     cf = cf.drop(columns=list(rentals.DAY_COLUMNS))
 
+    # Each flagged station carries the number of its docks that are flagged,
+    # written on the disc in the page colour. The label layer is not pickable, so
+    # hovering and clicking still reach the station underneath.
+    labels = cf.loc[flagged, ["lon", "lat"]].assign(
+        label=cf.loc[flagged, "broken_estimate"].astype(int).astype(str))
     deck = pdk.Deck(
-        layers=[pdk.Layer(
-            "ScatterplotLayer", id=LAYER_ID, data=cf, get_position="[lon, lat]",
-            get_fill_color="[r, g, b, a]", get_radius="radius",
-            stroked=True, get_line_color="[lr, lg, lb, la]",
-            line_width_min_pixels=1.5,
-            pickable=True, radius_min_pixels=4, radius_max_pixels=44)],
+        layers=[
+            pdk.Layer(
+                "ScatterplotLayer", id=LAYER_ID, data=cf,
+                get_position="[lon, lat]",
+                get_fill_color="[r, g, b, a]", get_radius="radius",
+                stroked=True, get_line_color="[lr, lg, lb, la]",
+                line_width_min_pixels=1.5,
+                pickable=True, radius_min_pixels=4, radius_max_pixels=44),
+            pdk.Layer(
+                "TextLayer", id="flagged-docks", data=labels,
+                get_position="[lon, lat]", get_text="label",
+                get_color=ui.rgba(look.ground, 255), get_size=16,
+                size_units="'pixels'", font_weight=700,
+                get_text_anchor="'middle'",
+                get_alignment_baseline="'center'", pickable=False),
+        ],
         initial_view_state=pdk.ViewState(
             latitude=float(cf["lat"].mean()), longitude=float(cf["lon"].mean()),
             zoom=15.1, pitch=0),
@@ -275,7 +298,8 @@ def render_live():
     st.caption(
         f"Colour is suspicion, green to red. Large with a pale ring = flagged "
         f"({len(flagged_df)} ≥{confidence:.0%} with a gap held "
-        f"≥{int(min_persist)} polls, sized by unrentable units). Small = renting "
+        f"≥{int(min_persist)} polls, sized by unrentable units); the number on "
+        f"it is how many of its docks are flagged. Small = renting "
         f"but below the bar. Hollow grey = {dead_n} out of service.")
 
     chosen = cf[cf["station_id"] == selected_id]

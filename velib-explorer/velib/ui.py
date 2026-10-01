@@ -364,6 +364,13 @@ LIVE_TOOLTIP_FIELDS = (
     "tip_held", "tip_idle", "tip_since")
 
 
+def docks_label(count):
+    """"1 dock", "4 docks": how many of a flagged station's docks are flagged —
+    the ones the feed does not account for."""
+    count = int(count)
+    return f"{count} dock" if count == 1 else f"{count} docks"
+
+
 def live_tooltip_style():
     """The card's own box, in the active theme. deck.gl draws the tooltip
     outside the page's stylesheet, so it cannot use the CSS tokens."""
@@ -435,13 +442,14 @@ def live_tooltip_fields(row):
     active = theme()
     flags = row["flags"] or ""
     out_of_service = "not_renting" in flags
+    unaccounted = int(row["broken_estimate"])
     if out_of_service:
         status, color = "Out of service · not renting", active.muted
     elif row["is_flagged"]:
-        status, color = f"Flagged · suspicion {row['pct']}%", active.fault
+        status = f"Flagged · {docks_label(unaccounted)} · suspicion {row['pct']}%"
+        color = active.fault
     else:
         status, color = f"Below the bar · suspicion {row['pct']}%", active.muted
-    unaccounted = int(row["broken_estimate"])
     gap = row["gap"]
     free = "–" if pd.isna(gap) else str(int(row["capacity"]) - int(row["bikes"]) - int(gap))
     # The day's total always comes with its window: the collector may only have
@@ -505,10 +513,35 @@ def station_day_header_html(name, status, status_colour, window, stats):
         f'<div class="vstats">{cells}</div></div>')
 
 
-def station_day_figure(slots, moves, bucket_minutes=10):
+SLOT_FLAGGED = 5        # a display state: an unaccounted dock on a flagged station
+
+
+def flag_labels(flagged_since):
+    """(row, text) labels for the flagged docks of history.unaccounted_since.
+    Neighbouring slots whose spells began at the same poll share one label,
+    centred on the group: the rows are too thin to carry a line of text each."""
+    groups = []
+    for slot, began in sorted(flagged_since.items()):
+        if groups and groups[-1][0][-1] == slot - 1 and groups[-1][1] == began:
+            groups[-1][0].append(slot)
+        else:
+            groups.append(([slot], began))
+    return [(sum(members) / len(members) if len(members) > 1 else members[0],
+             f"◀ flagged since {began:%H:%M}" if len(members) == 1 else
+             f"◀ {len(members)} docks flagged since {began:%H:%M}")
+            for members, began in groups]
+
+
+def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     """One station's day as two aligned charts (history.slot_history and
     history.activity). Above, one row per dock slot, coloured by what the slot
-    held at each poll. Below, rentals up and returns down per bucket."""
+    held at each poll. Below, rentals up and returns down per bucket.
+
+    flagged_since is history.unaccounted_since(slots) when the station is
+    flagged, and nothing otherwise. Each of those docks has its current
+    unaccounted spell redrawn in the fault colour and is labelled at the end of
+    its row with when the spell began; earlier spells that closed stay as they
+    were."""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     active = theme()
@@ -518,14 +551,20 @@ def station_day_figure(slots, moves, bucket_minutes=10):
               (history.SLOT_EBIKE, "Electric bike", _tint(active.note, 0.85)),
               (history.SLOT_UNACCOUNTED, UNACCOUNTED_LABEL.capitalize(),
                _tint(active.caution, 0.9)),
-              (history.SLOT_FREE, "Free", _tint(active.muted, 0.14)))
+              (history.SLOT_FREE, "Free", _tint(active.muted, 0.14)),
+              (SLOT_FLAGGED, "Flagged dock", _tint(active.fault, 0.95)))
     names = {code: name for code, name, _ in states}
-    # A stepped colour scale: state k owns the band k/5 .. (k+1)/5, and with the
+    flagged_since = flagged_since or {}
+    grid = slots.copy()
+    for slot, began in flagged_since.items():
+        spell = (grid.columns >= began) & (grid.loc[slot] == history.SLOT_UNACCOUNTED)
+        grid.loc[slot, spell] = SLOT_FLAGGED       # breaks in collection stay blank
+    # A stepped colour scale: state k owns the band k/6 .. (k+1)/6, and with the
     # z range set half a step wide of the codes each code lands mid-band.
     scale = [[edge / len(states), colour] for code, _, colour in states
              for edge in (code, code + 1)]
 
-    strip = min(max(9 * len(slots), 150), 640)
+    strip = min(max(12 * len(slots), 170), 680)
     bars = 110
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
                         row_heights=[strip, bars], vertical_spacing=0.06)
@@ -533,13 +572,15 @@ def station_day_figure(slots, moves, bucket_minutes=10):
     # one more than there are columns.
     edges = [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)]
     fig.add_trace(go.Heatmap(
-        x=edges, y=list(slots.index), z=slots.to_numpy(),
-        text=slots.map(names.get).to_numpy(),
+        x=edges, y=list(grid.index), z=grid.to_numpy(),
+        text=grid.map(names.get).to_numpy(),
         zmin=-0.5, zmax=len(states) - 0.5, colorscale=scale, showscale=False,
         ygap=1, hoverongaps=False,
         hovertemplate="%{x|%H:%M} · slot %{y} · %{text}<extra></extra>"),
         row=1, col=1)
     for code, name, colour in states[1:]:          # legend swatches only
+        if code == SLOT_FLAGGED and not flagged_since:
+            continue
         fig.add_trace(go.Scatter(
             x=[None], y=[None], mode="markers", name=name,
             marker=dict(symbol="square", size=11, color=colour,
@@ -558,13 +599,22 @@ def station_day_figure(slots, moves, bucket_minutes=10):
                       hovermode="closest",
                       legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom",
                                   traceorder="normal"),
-                      margin=dict(t=40, r=12, b=34, l=54))
-    grid = dict(gridcolor=active.line, zerolinecolor=active.line,
-                linecolor=active.line)
-    fig.update_xaxes(**grid)
+                      margin=dict(t=40, r=210 if flagged_since else 12, b=34,
+                                  l=54))
+    # Pinned to the plot's right edge rather than to a time, so the labels do
+    # not stretch the time axis out past the last poll.
+    for row, text in flag_labels(flagged_since):
+        fig.add_annotation(
+            x=1, y=row, xref="x domain", yref="y", xanchor="left", xshift=6,
+            text=text, showarrow=False,
+            font=dict(family=themes.font_stack(active.mono), size=11,
+                      color=active.fault))
+    lines = dict(gridcolor=active.line, zerolinecolor=active.line,
+                 linecolor=active.line)
+    fig.update_xaxes(**lines)
     fig.update_yaxes(title_text="dock slot", showgrid=False, row=1, col=1,
                      linecolor=active.line)
-    fig.update_yaxes(title_text=f"per {bucket_minutes} min", row=2, col=1, **grid)
+    fig.update_yaxes(title_text=f"per {bucket_minutes} min", row=2, col=1, **lines)
     return fig
 
 

@@ -183,3 +183,38 @@ def test_slot_history_of_nothing_is_empty():
     slots = history.slot_history(history.dock_history(frame([]), "1", T0))
     assert slots.empty
     assert history.sat_all_day(slots) == 0
+
+
+def test_unaccounted_since_names_the_slots_unaccounted_now_and_when_each_began():
+    slots = slots_of([
+        snap(0, 2, 0, 3, capacity=6),      # 1 unaccounted from the start
+        snap(1, 2, 0, 3, capacity=6),
+        snap(2, 2, 0, 2, capacity=6),      # a second dock goes unaccounted
+        snap(3, 2, 0, 2, capacity=6),
+    ])
+    since = history.unaccounted_since(slots)
+    assert sorted(since.values()) == [pd.Timestamp(T0),
+                                      pd.Timestamp(T0 + timedelta(minutes=2))]
+    for slot in since:
+        assert slots.loc[slot].iloc[-1] == U
+
+
+def test_unaccounted_since_ignores_a_gap_that_has_closed():
+    slots = slots_of([snap(0, 2, 0, 3, capacity=6), snap(1, 2, 0, 4, capacity=6)])
+    assert history.unaccounted_since(slots) == {}
+
+
+def test_unaccounted_since_restarts_when_a_dock_was_accounted_for_in_between():
+    slots = slots_of([snap(0, 2, 0, 3, capacity=6), snap(1, 2, 0, 4, capacity=6),
+                      snap(2, 2, 0, 3, capacity=6)])
+    assert list(history.unaccounted_since(slots).values()) == [
+        pd.Timestamp(T0 + timedelta(minutes=2))]
+
+
+def test_unaccounted_since_runs_through_a_break_in_collection():
+    """Nothing was seen during the break, so it neither ends nor starts a run."""
+    slots = slots_of([snap(0, 2, 0, 3, capacity=6), snap(1, 2, 0, 3, capacity=6),
+                      snap(90, 2, 0, 3, capacity=6)])
+    assert list(history.unaccounted_since(slots).values()) == [pd.Timestamp(T0)]
+    assert history.unaccounted_since(history.slot_history(
+        history.dock_history(frame([]), "1", T0))) == {}

@@ -163,7 +163,9 @@ Halles / Châtelet — by how strongly the detector suspects a broken bike, gree
 red: colour is the likelihood `w·gap_score + (1−w)·staleness` (a **relative
 suspicion index in [0,1], not a calibrated probability**, and unverifiable on
 Paris). A flagged station is drawn large with a pale ring, sized by the estimated
-broken count `max(dock gap, 0)`; the rest stay small. A scrubber replays the
+broken count `max(dock gap, 0)`, and carries that count as a number on its disc:
+how many of its docks are flagged. The headline, the hover card and the station
+panel give the same count in words. The rest stay small. A scrubber replays the
 collected history; the page auto-refreshes every 60 s, which is as fresh as the
 once-a-minute GBFS feed gets. The focus box is `config.LIVE_FOCUS`.
 
@@ -190,6 +192,12 @@ polls, and when a bike leaves it is taken to be the most recent arrival. A row
 that holds a bike all day is therefore the *most* that could have sat there
 untouched ("Sat all day, at most"), not proof that one did. A blank column is a
 break in collection.
+
+On a flagged station, the docks that are flagged — the ones unaccounted for at
+the latest poll — are redrawn in red for as long as their current spell has
+lasted, and labelled at the end of their row with when it began
+(`history.unaccounted_since`). Earlier spells that closed stay amber. A station
+that is not flagged shows no red.
 
 The sidebar controls and the scrubber position are kept in the URL, so a browser
 refresh or a shared link reopens the same view rather than the defaults.

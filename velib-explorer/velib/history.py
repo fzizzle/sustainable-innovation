@@ -168,3 +168,23 @@ def sat_all_day(slots):
     first = polled.iloc[:, 0]
     unchanged = polled.eq(first, axis=0).all(axis=1)
     return int((unchanged & first.isin([SLOT_MECHANICAL, SLOT_EBIKE])).sum())
+
+
+def unaccounted_since(slots):
+    """
+    The slots that are unaccounted for at the last poll, each with the time its
+    current unbroken spell began: {slot: timestamp}. On a flagged station these
+    are its flagged docks. A break in collection neither ends a spell nor starts
+    one; a dock that was accounted for in between starts again.
+    """
+    if slots.empty:
+        return {}
+    polled = slots.loc[:, (slots != SLOT_NONE).any(axis=0)]
+    since = {}
+    for slot, row in polled.iterrows():
+        if row.iloc[-1] != SLOT_UNACCOUNTED:
+            continue
+        other = row[row != SLOT_UNACCOUNTED]
+        spell = row if other.empty else row.loc[row.index > other.index[-1]]
+        since[slot] = spell.index[0]
+    return since

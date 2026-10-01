@@ -345,12 +345,12 @@ def test_station_day_chart_has_one_row_per_dock_slot_and_one_cell_per_poll():
 
 
 def test_station_day_chart_gives_each_state_its_own_band_of_the_colour_scale():
-    """Five states, so state k must own k/5..(k+1)/5 and land in the middle."""
+    """Six states, so state k must own k/6..(k+1)/6 and land in the middle."""
     themes.save_choice(config.THEME_FILE, "papier")
     papier = themes.THEMES["papier"]
     strip = ui.station_day_figure(*_station_day()).data[0]
-    assert (strip.zmin, strip.zmax) == (-0.5, 4.5)
-    bands = {round(edge * 5): colour for edge, colour in strip.colorscale[::2]}
+    assert (strip.zmin, strip.zmax) == (-0.5, 5.5)
+    bands = {round(edge * 6): colour for edge, colour in strip.colorscale[::2]}
     r, g, b = themes.rgb(papier.ok)
     assert bands[1] == f"rgba({r},{g},{b},0.85)"             # mechanical
     r, g, b = themes.rgb(papier.caution)
@@ -374,3 +374,54 @@ def test_station_day_header_escapes_what_it_is_given():
     assert "<b>5</b><span>Free docks</span>" in html
     assert "<b>12</b><span>Rentals seen</span>" in html
     assert 'style="color:#F0685C"' in html
+
+
+def test_docks_label_counts_in_plain_words():
+    assert ui.docks_label(1) == "1 dock"
+    assert ui.docks_label(4) == "4 docks"
+    assert ui.docks_label(0) == "0 docks"
+
+
+def test_a_flagged_stations_tooltip_says_how_many_docks_are_flagged():
+    fields = ui.live_tooltip_fields(_tip_row())               # 4 unaccounted
+    assert fields["tip_status"] == "Flagged · 4 docks · suspicion 81%"
+    one = ui.live_tooltip_fields(_tip_row(broken_estimate=1, gap=1))
+    assert one["tip_status"] == "Flagged · 1 dock · suspicion 81%"
+
+
+def test_a_station_below_the_bar_has_no_flagged_docks_to_report():
+    fields = ui.live_tooltip_fields(_tip_row(is_flagged=False, pct=40))
+    assert "dock" not in fields["tip_status"]
+
+
+def test_station_day_chart_marks_the_flagged_docks_and_says_since_when():
+    """Slot 4 is unaccounted for from the first poll. Flagged, its whole run is
+    drawn as a flagged dock and labelled at the row's end."""
+    from velib import history
+    slots, moves = _station_day()
+    since = history.unaccounted_since(slots)
+    assert list(since) == [4]
+    fig = ui.station_day_figure(slots, moves, flagged_since=since)
+    strip = fig.data[0]
+    assert set(strip.text[3]) == {"Flagged dock"}            # row index 3 = slot 4
+    assert "Flagged dock" not in {name for row in strip.text[:3] for name in row}
+    labels = [note for note in fig.layout.annotations if "flagged" in note.text]
+    assert [(note.y, note.text) for note in labels] == [(4, "◀ flagged since 08:00")]
+    assert "Flagged dock" in [trace.name for trace in fig.data]
+
+
+def test_station_day_chart_flags_nothing_on_a_station_that_is_not_flagged():
+    fig = ui.station_day_figure(*_station_day())
+    assert "Flagged dock" not in {name for row in fig.data[0].text for name in row}
+    assert not fig.layout.annotations
+    assert "Flagged dock" not in [trace.name for trace in fig.data]
+
+
+def test_neighbouring_flagged_docks_that_began_together_share_one_label():
+    """Four rows nine pixels apart cannot each carry a line of text."""
+    ten, five = pd.Timestamp("2026-10-01T10:00Z"), pd.Timestamp("2026-10-01T17:03Z")
+    labels = ui.flag_labels({7: ten, 8: ten, 9: ten, 10: ten, 15: five, 2: ten})
+    assert labels == [(2, "◀ flagged since 10:00"),
+                      (8.5, "◀ 4 docks flagged since 10:00"),
+                      (15, "◀ flagged since 17:03")]
+    assert ui.flag_labels({}) == []
