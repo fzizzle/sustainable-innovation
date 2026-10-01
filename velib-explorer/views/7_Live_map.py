@@ -148,21 +148,7 @@ def render_live():
     cf.loc[out_of_service, ["lr", "lg", "lb", "la"]] = [147, 160, 154, 210]
     cf.loc[out_of_service, "radius"] = 15
 
-    def _tip(row):
-        if "not_renting" in (row["flags"] or ""):
-            return (f"{row['station_name']}\nOUT OF SERVICE (not renting)\n"
-                    f"~{row['broken_estimate']} unrentable docks\n"
-                    f"{row['bikes']} bikes / {row['capacity']} docks")
-        head = "● FLAGGED" if row["is_flagged"] else "· below the bar"
-        extra = f"\n⚑ {row['flags']}" if row["flags"] else ""
-        return (f"{row['station_name']}  [{head}]\nsuspicion {row['pct']}%\n"
-                f"~{row['broken_estimate']} unrentable (broken bike or dock)\n"
-                f"held {int(row['persistence'])} polls · idle {row['idle_min']} min\n"
-                f"turnover ≈{row['rate_per_hour']:.1f}/hr → "
-                f"≈{row['expected_rentals']:.1f} expected, 0 seen\n"
-                f"{row['bikes']} bikes / {row['capacity']} docks{extra}")
-
-    cf["tip"] = cf.apply(_tip, axis=1)
+    cf[list(ui.LIVE_TOOLTIP_FIELDS)] = cf.apply(ui.live_tooltip_fields, axis=1)
 
     deck = pdk.Deck(
         layers=[pdk.Layer(
@@ -174,7 +160,8 @@ def render_live():
         initial_view_state=pdk.ViewState(
             latitude=float(cf["lat"].mean()), longitude=float(cf["lon"].mean()),
             zoom=15.1, pitch=0),
-        tooltip={"text": "{tip}"},
+        tooltip={"html": ui.LIVE_TOOLTIP_TEMPLATE,
+                 "style": ui.LIVE_TOOLTIP_STYLE},
         map_style=None)
     # The focus box is ~1.3 km square; a full-width map stretches it into a thin
     # strip and the cluster becomes unreadable. Keep the map in a near-square
@@ -197,14 +184,16 @@ def render_live():
         st.dataframe(
             queue[["station_name", "pct", "broken_estimate"]]
             .rename(columns={"station_name": "Station", "pct": "Suspicion",
-                             "broken_estimate": "Units"}),
+                             "broken_estimate": "Unaccounted docks"}),
             width="stretch", hide_index=True,
             column_config={
                 "Suspicion": ui.bar_column("Suspicion", 100, "%d%%"),
-                "Units": st.column_config.NumberColumn(
-                    "Units", width="small",
-                    help="Estimated unrentable units: a broken bike or a "
-                         "dead dock."),
+                "Unaccounted docks": st.column_config.NumberColumn(
+                    "Unaccounted docks", width="small",
+                    help="Docks the feed counts in the station's capacity but "
+                         "reports as neither holding a rentable bike nor free: "
+                         "a broken bike locked in the dock, or a dock that is "
+                         "broken or not reporting."),
             })
     dead_n = int(out_of_service.sum())
     st.caption(

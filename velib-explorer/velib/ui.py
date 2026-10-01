@@ -294,6 +294,7 @@ def collection_panel():
 MINT, MINT_DIM = "#40E0A0", "#2B9E73"
 AMBER, RED = "#E7B53F", "#F2614F"
 SKY, SAGE = "#6FB4FF", "#93A09A"
+PAPER = "#EAEDE8"
 
 # Datasets fade with age: the lockdown archive is sage, Dec 2025 sky, live mint.
 SOURCE_COLORS = {"archive2021": SAGE, "kaggle2025": SKY, "live": MINT}
@@ -344,6 +345,109 @@ def heat_legend_html(low, high, title=""):
 
 def heat_legend(low, high, title=""):
     st.markdown(heat_legend_html(low, high, title), unsafe_allow_html=True)
+
+
+# --------------------------------------------------------------------------- #
+# Live-map tooltip. A card in three parts — who and how suspect, where every
+# dock is, and why it is suspect — instead of one run-on block of text.
+# --------------------------------------------------------------------------- #
+
+# What the dock gap is called everywhere a person reads it. The feed says how
+# many docks hold a rentable bike and how many are free; the rest it does not
+# account for, and it cannot say whether that is a broken bike locked in a
+# dock or a dock that is dead or not reporting.
+UNACCOUNTED_LABEL = "unaccounted"
+UNACCOUNTED_NOTE = "broken or not reporting"
+
+LIVE_TOOLTIP_STYLE = {
+    "backgroundColor": "#141C1A", "color": "#EAEDE8", "border": "1px solid #28332F",
+    "borderRadius": "10px", "padding": "11px 13px 12px",
+    "fontFamily": "'IBM Plex Sans', system-ui, sans-serif", "fontSize": "12.5px",
+    "lineHeight": "1.5", "boxShadow": "0 8px 24px rgba(0,0,0,.45)",
+}
+
+_TIP_MONO = "font-family:'IBM Plex Mono',monospace"
+_TIP_SECTION = (f'<div style="{_TIP_MONO};font-size:9.5px;letter-spacing:.16em;'
+                f'text-transform:uppercase;color:{SAGE};border-top:1px solid #28332F;'
+                'margin-top:9px;padding-top:8px;margin-bottom:3px">%s</div>')
+_TIP_NUM = (f'<td style="{_TIP_MONO};text-align:right;padding-right:9px;'
+            'font-variant-numeric:tabular-nums;color:%s">%s</td>')
+_TIP_LABEL = f'<td style="color:{SAGE};padding-right:14px">%s</td>'
+_TIP_TEXT = f'<td style="color:{PAPER}">%s</td>'
+_TIP_TABLE = '<table style="border-collapse:collapse">%s</table>'
+
+# Streamlit inserts this template as HTML but HTML-escapes every {value} it
+# substitutes into it, so all markup must live here and each placeholder must
+# be a plain-text column (see live_tooltip_fields). Sections that only some
+# stations have are switched with a display:{...} value, not by omitting HTML.
+LIVE_TOOLTIP_TEMPLATE = "".join([
+    '<div style="font-weight:600;font-size:13.5px">{station_name}</div>',
+    f'<div style="{_TIP_MONO};font-size:10.5px;letter-spacing:.08em;'
+    'text-transform:uppercase;color:{tip_color}">{tip_status}</div>',
+    _TIP_SECTION % "{capacity} docks",
+    _TIP_TABLE % "".join([
+        "<tr>", _TIP_NUM % (PAPER, "{bikes}"), _TIP_TEXT % "bikes available", "</tr>",
+        "<tr>", _TIP_NUM % (PAPER, "{tip_free}"), _TIP_TEXT % "free docks", "</tr>",
+        "<tr>", _TIP_NUM % ("{tip_gap_color}", "{tip_unaccounted}"),
+        _TIP_TEXT % (f'{UNACCOUNTED_LABEL} <span style="color:{SAGE}">'
+                     f'— {UNACCOUNTED_NOTE}</span>'), "</tr>",
+    ]),
+    f'<div style="display:{{tip_over_display}};color:{SAGE};font-size:11px">'
+    'The feed reports more than its capacity here.</div>',
+    '<div style="display:{tip_signals_display}">',
+    _TIP_SECTION % "Signals",
+    _TIP_TABLE % "".join([
+        "<tr>", _TIP_LABEL % "Gap held for", _TIP_TEXT % "{tip_held}", "</tr>",
+        "<tr>", _TIP_LABEL % "Last rental", _TIP_TEXT % "{tip_idle}", "</tr>",
+        "<tr>", _TIP_LABEL % "Since then", _TIP_TEXT % "{tip_since}", "</tr>",
+    ]),
+    '</div>',
+])
+
+LIVE_TOOLTIP_FIELDS = (
+    "tip_status", "tip_color", "tip_free", "tip_unaccounted", "tip_gap_color",
+    "tip_over_display", "tip_signals_display", "tip_held", "tip_idle", "tip_since")
+
+
+def live_tooltip_fields(row):
+    """The plain-text values LIVE_TOOLTIP_TEMPLATE needs for one live-map
+    station (a certainty_frame row plus the page's is_flagged / pct / idle_min).
+    Returned as a Series so DataFrame.apply expands it into columns."""
+    flags = row["flags"] or ""
+    out_of_service = "not_renting" in flags
+    if out_of_service:
+        status, color = "Out of service · not renting", SAGE
+    elif row["is_flagged"]:
+        status, color = f"Flagged · suspicion {row['pct']}%", RED
+    else:
+        status, color = f"Below the bar · suspicion {row['pct']}%", SAGE
+    unaccounted = int(row["broken_estimate"])
+    gap = row["gap"]
+    free = "–" if pd.isna(gap) else str(int(row["capacity"]) - int(row["bikes"]) - int(gap))
+    return pd.Series({
+        "tip_status": status,
+        "tip_color": color,
+        "tip_free": free,
+        "tip_unaccounted": str(unaccounted),
+        "tip_gap_color": AMBER if unaccounted else PAPER,
+        "tip_over_display": "block" if "negative_gap" in flags else "none",
+        "tip_signals_display": "none" if out_of_service else "block",
+        "tip_held": f"{int(row['persistence'])} polls",
+        "tip_idle": f"{row['idle_min']} min ago",
+        "tip_since": (f"{row['expected_rentals']:.1f} expected at "
+                      f"{row['rate_per_hour']:.1f}/hr, none seen"),
+    })
+
+
+def live_tooltip_html(row):
+    """The card as the browser will build it: the template with each {value}
+    HTML-escaped and substituted, exactly as Streamlit's deck.gl component does.
+    For tests and previews; the page hands Streamlit the template and columns."""
+    import re
+    from html import escape
+    values = {**dict(row), **live_tooltip_fields(row)}
+    return re.sub(r"{(.*?)}", lambda m: escape(str(values[m.group(1)])),
+                  LIVE_TOOLTIP_TEMPLATE)
 
 
 # Table bars follow the same code as the charts; anything else that measures a

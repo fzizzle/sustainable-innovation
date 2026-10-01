@@ -169,3 +169,79 @@ def test_rate_columns_share_one_scale_and_follow_the_chart_colours():
 def test_bar_column_keeps_a_usable_scale_for_an_empty_or_all_zero_column():
     assert ui.bar_column("Score", float("nan"))["type_config"]["max_value"] == 1.0
     assert ui.bar_column("Score", 0)["type_config"]["max_value"] == 1.0
+
+
+def _tip_row(**over):
+    row = {"station_name": "Montmartre - Etienne Marcel", "flags": "",
+           "is_flagged": True, "pct": 81, "bikes": 12, "capacity": 16, "gap": 4,
+           "broken_estimate": 4, "persistence": 119, "idle_min": 33,
+           "rate_per_hour": 5.3, "expected_rentals": 2.9}
+    row.update(over)
+    return row
+
+
+def test_tooltip_accounts_for_every_dock_and_names_the_missing_ones():
+    """16 docks = 12 bikes + 0 free + 4 the feed does not account for. The
+    last line must say what those 4 are, not just 'unrentable'."""
+    html = ui.live_tooltip_html(_tip_row())
+    assert "16 docks" in html
+    for count, label in ((12, "bikes available"), (0, "free docks"),
+                         (4, "unaccounted")):
+        assert f">{count}</td><td style=\"color:{ui.PAPER}\">{label}" in html
+    assert "broken or not reporting" in html
+    assert "Flagged" in html and "81%" in html
+
+
+def test_tooltip_explains_the_suspicion_in_labelled_rows():
+    html = ui.live_tooltip_html(_tip_row())
+    assert "119 polls" in html
+    assert "33 min ago" in html
+    assert "2.9 expected" in html and "5.3/hr" in html
+
+
+def test_tooltip_for_a_station_below_the_bar_is_not_called_flagged():
+    html = ui.live_tooltip_html(_tip_row(is_flagged=False, pct=40))
+    assert "Flagged" not in html
+    assert "Below the bar" in html
+
+
+def test_tooltip_for_an_out_of_service_station_drops_the_suspicion_rows():
+    html = ui.live_tooltip_html(_tip_row(flags="not_renting", is_flagged=False))
+    assert "Out of service" in html
+    assert '<div style="display:none">' in html      # the signals section
+    assert "unaccounted" in html
+
+
+def test_tooltip_does_not_invent_free_docks_when_the_feed_over_counts():
+    """bikes + free docks > capacity (a negative gap): nothing is unaccounted
+    for, and the free-dock figure is what the feed implies, not clamped."""
+    html = ui.live_tooltip_html(_tip_row(bikes=10, capacity=16, gap=-2,
+                                         broken_estimate=0, flags="negative_gap"))
+    assert f'>8</td><td style="color:{ui.PAPER}">free docks' in html
+    assert f'>0</td><td style="color:{ui.PAPER}">unaccounted' in html
+    assert '<div style="display:block;' in html      # the over-capacity note
+
+
+def test_tooltip_escapes_the_station_name():
+    html = ui.live_tooltip_html(_tip_row(station_name="A <b> & B"))
+    assert "A &lt;b&gt; &amp; B" in html
+
+
+def test_tooltip_values_are_plain_text_and_the_template_knows_them_all():
+    """Streamlit HTML-escapes every value it substitutes into the tooltip
+    template, so markup in a value shows up as literal tags on the map. All
+    markup belongs in the template; every placeholder must be a known column."""
+    import re
+    fields = ui.live_tooltip_fields(_tip_row())
+    assert list(fields.index) == list(ui.LIVE_TOOLTIP_FIELDS)
+    for name, value in fields.items():
+        assert isinstance(value, str) and "<" not in value and ">" not in value, name
+    placeholders = set(re.findall(r"{(.*?)}", ui.LIVE_TOOLTIP_TEMPLATE))
+    assert placeholders == set(ui.LIVE_TOOLTIP_FIELDS) | {"station_name", "capacity", "bikes"}
+
+
+def test_tooltip_hides_rather_than_omits_the_optional_sections():
+    renting = ui.live_tooltip_fields(_tip_row())
+    assert (renting["tip_signals_display"], renting["tip_over_display"]) == ("block", "none")
+    closed = ui.live_tooltip_fields(_tip_row(flags="not_renting", is_flagged=False))
+    assert closed["tip_signals_display"] == "none"
