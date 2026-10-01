@@ -275,3 +275,34 @@ def test_certainty_frame_empty_input_has_the_columns():
     cf = detect.certainty_frame(frame([]), rentals.infer_events(frame([])), {})
     assert list(cf.columns) == list(detect.CERTAINTY_COLUMNS)
     assert cf.empty
+
+
+def test_gap_persistence_counts_the_trailing_run():
+    # oldest poll has no gap (20-5-15=0); the last two do (20-5-10=5)
+    snaps = frame([snap(0, bikes=5, docks=15, capacity=20, station="1"),
+                   snap(1, bikes=5, docks=10, capacity=20, station="1"),
+                   snap(2, bikes=6, docks=9, capacity=20, station="1")])
+    pers = detect.gap_persistence(snaps)
+    assert pers["1"] == 2
+
+
+def test_gap_persistence_is_zero_when_latest_poll_has_no_gap():
+    snaps = frame([snap(0, bikes=5, docks=10, capacity=20, station="1"),   # gap 5
+                   snap(1, bikes=5, docks=15, capacity=20, station="1")])  # gap 0
+    assert detect.gap_persistence(snaps)["1"] == 0
+
+
+def test_certainty_frame_carries_persistence():
+    snaps = frame([snap(0, bikes=5, docks=10, capacity=20, station="1"),
+                   snap(1, bikes=5, docks=10, capacity=20, station="1")])
+    cf = detect.certainty_frame(snaps, rentals.infer_events(snaps), {})
+    assert "persistence" in cf.columns
+    assert int(cf.iloc[0]["persistence"]) == 2
+
+
+def test_certainty_frame_persistence_respects_as_of():
+    snaps = frame([snap(0, bikes=5, docks=10, capacity=20, station="1"),
+                   snap(1, bikes=5, docks=10, capacity=20, station="1"),
+                   snap(2, bikes=5, docks=10, capacity=20, station="1")])
+    cf = detect.certainty_frame(snaps, rentals.infer_events(snaps), {}, as_of=T0)
+    assert int(cf.iloc[0]["persistence"]) == 1   # only the first poll is <= T0

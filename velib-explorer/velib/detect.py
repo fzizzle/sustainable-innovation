@@ -24,7 +24,7 @@ RANKING_COLUMNS = (
     "gap", "idle_minutes", "staleness", "rate_per_hour", "expected_rentals",
     "gap_score", "score", "suspect_bikes", "flags",
 )
-CERTAINTY_COLUMNS = RANKING_COLUMNS + ("likelihood", "broken_estimate")
+CERTAINTY_COLUMNS = RANKING_COLUMNS + ("likelihood", "broken_estimate", "persistence")
 
 DEFAULT_WEIGHT_GAP = 0.5
 DEFAULT_MIN_BIKES = 1
@@ -106,6 +106,32 @@ def dock_gap(snapshots):
     return (snapshots["capacity"].astype("Int32")
             - snapshots["bikes"].astype("Int32")
             - snapshots["docks_free"].astype("Int32"))
+
+
+def gap_persistence(snapshots):
+    """For each station, how many of the most-recent *consecutive* polls carried a
+    dock gap (capacity - bikes - free docks >= 1).
+
+    This is the debounce that separates a standing fault from noise: a rebalancing
+    van or a one-poll mis-report scores 1, a bike that has been stuck unrentable
+    for ten polls scores 10, and a station whose latest poll is clean scores 0.
+    Returns a Series indexed by station_id.
+    """
+    if snapshots.empty:
+        return pd.Series(dtype="int64")
+    runs = {}
+    for station_id, group in snapshots.sort_values("ts").groupby("station_id"):
+        gap = (group["capacity"].astype("Float64")
+               - group["bikes"].astype("Float64")
+               - group["docks_free"].astype("Float64")).fillna(0)
+        run = 0
+        for value in reversed(gap.tolist()):
+            if value >= 1:
+                run += 1
+            else:
+                break
+        runs[station_id] = run
+    return pd.Series(runs, name="persistence")
 
 
 def spells(events):
@@ -263,4 +289,8 @@ def certainty_frame(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     ).clip(0.0, 1.0).astype(float)
     ranked["broken_estimate"] = (ranked["gap"].astype("Float64").fillna(0)
                                  .clip(lower=0).astype(int))
+    # persistence uses the same as_of-filtered snapshots, so scrubbing back in
+    # time also rewinds how long each fault had persisted by then.
+    pers = gap_persistence(snapshots)
+    ranked["persistence"] = ranked["station_id"].map(pers).fillna(0).astype(int)
     return ranked[list(CERTAINTY_COLUMNS)]
