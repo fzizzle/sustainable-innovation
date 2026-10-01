@@ -1,10 +1,11 @@
 """Live broken-bike map — a focused proof of concept.
 
-Highlights every station in the Les Halles / Chatelet focus box by how strongly
-the detector suspects a broken bike (colour) and how many units look unrentable —
-a broken bike or a broken dock (size) — with a time scrubber to replay the
-history and a ~60 s auto-refresh. Out-of-service (not renting) stations are
-greyed and excluded from the totals. The
+Highlights the Les Halles / Chatelet focus box as a dispatch tool: a station is
+flagged (hot) only when it is renting, clears the sidebar confidence bar, and its
+dock gap has persisted for several polls; everything else is dimmed to context
+and out-of-service stands are greyed. Colour is the suspicion likelihood, circle
+size the estimated unrentable units (a broken bike or a dead dock). A time
+scrubber replays the history; it auto-refreshes about once a minute. The
 likelihood is a relative suspicion index, not a calibrated probability, and
 cannot be validated on Paris — see the methodology panel.
 """
@@ -206,11 +207,13 @@ with st.expander("How this is calculated", expanded=True):
         '<span>suspect · 1</span></div></div>',
         unsafe_allow_html=True)
     st.markdown(
-        r"**On the map** — colour is $L$; **circle size** is the estimated "
-        r"unrentable units $\max(g,0)$ — a broken bike *or* a dead dock, so it is "
-        r"*not* a broken-bike count. Out-of-service stands are greyed and dropped "
-        r"from the totals: their gap is almost surely dead docks, their silence "
-        r"just emptiness.")
+        "**On the map** — a station is **flagged** (hot, colour by likelihood $L$, size by "
+        "unrentable units $\\max(g,0)$ — a broken bike *or* a dead dock) only when it is "
+        "renting, clears the confidence bar, and its gap has persisted for the set number "
+        "of polls. Renting stations below the bar are **dimmed** to context; **out-of-service** "
+        "(not renting) stands are **greyed** and never flagged — their gap is almost surely "
+        "dead docks and their silence just emptiness. The headline *expected broken units* "
+        "discounts each flagged station by its own likelihood.")
 
     with st.container(border=True):
         st.markdown(
@@ -222,6 +225,30 @@ with st.expander("How this is calculated", expanded=True):
             r"- busy stand $\mu \approx 12/\text{hr}$ → $\mu t = 6$ expected → "
             r"$s = 1 - e^{-6} \approx 0.998$ — **that's the red case**")
 
+    st.markdown("**Where the method comes from**")
+    st.markdown(
+        "- **Staleness** $s=1-e^{-\\mu t}$ is the probability of at least one "
+        "arrival in a [Poisson process]"
+        "(https://en.wikipedia.org/wiki/Poisson_point_process) of rate $\\mu$ "
+        "over time $t$ — equivalently the CDF of the [exponential distribution]"
+        "(https://en.wikipedia.org/wiki/Exponential_distribution). Applied to "
+        "spotting unusable shared bikes by Kaspi, Raviv & Tzur (2016), *Detection "
+        "of unusable bicycles in bike-sharing systems*, Omega 65:10–16 "
+        "([doi:10.1016/j.omega.2015.12.001]"
+        "(https://doi.org/10.1016/j.omega.2015.12.001)).\n"
+        "- **Turnover** $\\mu$ is an [empirical-Bayes]"
+        "(https://en.wikipedia.org/wiki/Empirical_Bayes_method) estimate, each "
+        "station-hour shrunk toward the network mean "
+        "$\\mu=\\tfrac{r+\\alpha\\bar\\mu}{h+\\alpha}$ (rentals $r$, exposure "
+        "hours $h$, prior weight $\\alpha$) — a [shrinkage estimator]"
+        "(https://en.wikipedia.org/wiki/Shrinkage_%28statistics%29).\n"
+        "- **Validation** uses [precision@k]"
+        "(https://en.wikipedia.org/wiki/Evaluation_measures_%28information_retrieval%29) "
+        "against Lyon's published disabled-bike counts, read as lift over a random "
+        "baseline.\n"
+        "- **Dock gap**, the **blend weight** $w$, and the **persistence** filter "
+        "are our own heuristics — no external source, and on Paris no way to "
+        "validate them.")
     st.caption("L is a relative suspicion index, not a calibrated probability, and "
                "cannot be validated on Paris (Vélib' publishes no disabled-bike "
                "counts). The Broken-bikes page scores the method on Lyon, the only "
