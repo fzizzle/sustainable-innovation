@@ -150,6 +150,16 @@ Controller live check: streamlit app runs, /Broken_bikes returns 200, end-to-end
 OBSERVATIONS FOR THE FINAL REVIEW (not defects, design questions):
  (a) The top-ranked Paris station "Coysevox - Lamarck" carries the not_renting flag. A station already out of service is arguably not a mechanic's priority in the same sense as a renting station with dead docks — consider whether not_renting stations should be demoted or separated rather than merely flagged.
  (b) At weight_gap=1.0 the score is gap_score * suspect_bikes, and gap_score saturates at GAP_SATURATION=6. So large stations rank high on small gaps: "Censier - Santeuil" ranks 6th on a gap of 3 out of 69 docks (4%) because it holds 55 bikes, while "Choiseul - Quatre Septembre" has a gap of 33 out of 44 (75%). Whether the round should be ordered by absolute gap, gap share, or gap x exposure is a real design question the plan never posed.
+
+## 2026-10-01 — restricted collection to a central-Paris study area
+
+Clipped every Paris source to a central-Paris bounding box (`config.REGION`,
+lat 48.845–48.875, lon 2.320–2.400, ~arrondissements 1–11) to shrink the data.
+The clip lives at the two write-boundaries — `feeds.fetch_snapshot` (detector)
+and `build.py` (explorer) — not in the parsers/loaders, so those stay pure and
+their unit tests keep testing parsing. **Lyon is explicitly exempt**
+(`CityFeed.restrict_to_region = False`): it is the detector's labelled ground
+truth, and a Paris box would empty it. Set `REGION = None` to revert.
 Task 9: review — spec OK, quality Needs work. Important: build_walk line 44 uses `if take else remainder`, so n_control=0 makes take falsy and returns the ENTIRE remainder as controls — the inverse of the request. Controller confirmed by code inspection (classifier was erroring, so verified by reading rather than executing). Latent only because the page's number_input has min 3.
 Task 9: Ruling: also fixing the reviewer's Minor (score_walk difference NaN leaves the page silent with "nan%" metrics). Same override as Task 7 — the consequence is the page going quiet when data is thin, and the Task 7 fix established that principle in the very same commit; leaving the sibling feature inconsistent would be worse than the rule against fixing minors. Cost if wrong: one unused branch.
 Task 9: fix round 1/5 dispatched

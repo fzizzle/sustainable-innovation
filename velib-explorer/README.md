@@ -40,6 +40,16 @@ Full verified coverage, caveats and metric definitions are in
 Nobody archived Vélib' between April 2021 and December 2025. That gap is real
 and cannot be filled.
 
+## Study area
+
+To keep the data manageable, every **Paris** source — the live detector poller
+and all three explorer sources — is clipped to a central-Paris bounding box
+(roughly arrondissements 1–11: Châtelet, Marais, République, Bastille and the
+big rail stations), the densest, highest-traffic part of the network. The box is
+`config.REGION` (lat 48.845–48.875, lon 2.320–2.400); set it to `None` to collect
+the whole métropole again. **Lyon is never clipped** — it is the detector's
+ground-truth validation city.
+
 ## Metrics
 
 Rates are shares of **valid** observations — `operative AND capacity > 0`. An
