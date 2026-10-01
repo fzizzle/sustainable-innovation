@@ -143,34 +143,63 @@ def render_live():
 
 render_live()
 
-with st.expander("How this is calculated"):
+with st.expander("How this is calculated", expanded=True):
     st.markdown(
-        "- **Dock gap** `g = capacity − bikes − free docks` — docks neither free "
-        "nor holding a rentable bike, right now. It cannot tell a broken bike "
-        "from a broken dock.\n"
-        "- **Gap score** `= min(max(g,0) / 6, 1)` — saturates at 6; six dead "
-        "docks is not twice as urgent as three.\n"
-        "- **Staleness** `s = 1 − exp(−μ·t)` — the probability a would-be renter "
-        "arrived during the station's no-rental spell (μ = rentals/hour for this "
-        "station-hour, t = minutes idle).\n"
-        "- **Turnover (puts the idle spell to scale)** — the tooltip shows μ "
-        "(`rentals/hr`) and the **expected rentals** `μ·t` during the idle gap. "
-        "A 30-minute idle at a station that normally turns over ~1 bike/hr is only "
-        "~0.5 expected rentals — probably just *unused*, not stale; the same idle "
-        "where ~6 rentals were expected is the suspicious case. Staleness is "
-        "exactly `1 − exp(−expected)`.\n"
-        "- **Likelihood (colour)** `L = w·gap_score + (1−w)·s`, where `w` is the "
-        "sidebar weight. A **relative suspicion index in [0,1], not a calibrated "
-        "probability** — and because Vélib' publishes no disabled-bike counts it "
-        "**cannot be validated on Paris**. The Broken-bikes page scores the "
-        "method on Lyon, the only city with ground-truth labels.\n"
-        "- **Estimated unrentable units (size, and the area total)** `= max(g, 0)` "
-        "— a broken bike **or** a broken/offline dock; the gap cannot tell them "
-        "apart, so this is *not* a count of broken bikes.\n"
-        "- **Out-of-service stations** (not renting) are shown in **grey** and "
-        "excluded from the totals: their gap is almost certainly dead docks, and "
-        "their staleness is just emptiness (nothing to rent), not evidence of a "
-        "broken bike — the same reason the ranking drops them.")
+        "Two independent signals, blended into one **suspicion** score. Neither is "
+        "proof alone — the *gap* can't tell a broken bike from a broken dock, and "
+        "*silence* can't tell a fault from a quiet corner — so we read them together.")
+
+    sig_gap, sig_stale = st.columns(2, gap="large")
+    with sig_gap:
+        with st.container(border=True):
+            st.markdown("**◧ Dock gap** — unrentable slots, right now")
+            st.latex(r"g = \text{capacity} - \text{bikes} - \text{free docks}")
+            st.latex(r"\text{gap score} = \min\!\left(\frac{\max(g,0)}{6},\; 1\right)")
+            st.caption("Saturates at 6 — six dead docks isn't twice as urgent as "
+                       "three. Can't separate a broken bike from a broken dock.")
+    with sig_stale:
+        with st.container(border=True):
+            st.markdown("**◷ Staleness** — how surprising the silence is")
+            st.latex(r"s = 1 - e^{-\mu t}")
+            st.markdown(r"turnover $\mu$ (rentals/hr), idle time $t$ — i.e. with "
+                        r"$\mathbb{E}[\text{rentals}]=\mu t$ expected in the gap, "
+                        r"$s = 1 - e^{-\mathbb{E}[\text{rentals}]}$.")
+            st.caption("A long idle at a quiet stand is unremarkable; the same "
+                       "idle at a busy one is a red flag.")
+
+    st.markdown("**Blended suspicion** — the dock-gap weight $w$ is the sidebar slider:")
+    st.latex(r"L \;=\; w \cdot \text{gap score} \;+\; (1-w)\cdot s "
+             r"\qquad\qquad L \in [0,\,1]")
+    st.markdown(
+        '<div style="margin:.1rem 0 .5rem">'
+        '<div style="height:13px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--line);'
+        'background:linear-gradient(90deg, rgb(0,180,70), rgb(128,90,70), rgb(255,0,70))"></div>'
+        '<div style="display:flex;justify-content:space-between;font-family:var(--mono);'
+        'font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);'
+        'margin-top:.35rem"><span>0 · healthy</span><span>colour = likelihood L</span>'
+        '<span>suspect · 1</span></div></div>',
+        unsafe_allow_html=True)
+    st.markdown(
+        r"**On the map** — colour is $L$; **circle size** is the estimated "
+        r"unrentable units $\max(g,0)$ — a broken bike *or* a dead dock, so it is "
+        r"*not* a broken-bike count. Out-of-service stands are greyed and dropped "
+        r"from the totals: their gap is almost surely dead docks, their silence "
+        r"just emptiness.")
+
+    with st.container(border=True):
+        st.markdown(
+            r"**Worked example** &nbsp;·&nbsp; idle $t = 30$ min  "
+            "\n"
+            r"- quiet stand $\mu \approx 1/\text{hr}$ → $\mu t = 0.5$ expected → "
+            r"$s = 1 - e^{-0.5} \approx 0.39$ — barely stale, probably just *unused*  "
+            "\n"
+            r"- busy stand $\mu \approx 12/\text{hr}$ → $\mu t = 6$ expected → "
+            r"$s = 1 - e^{-6} \approx 0.998$ — **that's the red case**")
+
+    st.caption("L is a relative suspicion index, not a calibrated probability, and "
+               "cannot be validated on Paris (Vélib' publishes no disabled-bike "
+               "counts). The Broken-bikes page scores the method on Lyon, the only "
+               "city with ground-truth labels.")
 
 st.caption("Focus box: Les Halles / Châtelet / Sentier — the densest hub in the "
            "collected network. The poller still collects all of central Paris; "
