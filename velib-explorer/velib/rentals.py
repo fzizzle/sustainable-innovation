@@ -87,3 +87,36 @@ def infer_events(snapshots, require_fresh=False):
                    "ebike_start"):
         out[column] = out[column].astype("Int32")
     return out[list(EVENT_COLUMNS)].reset_index(drop=True)
+
+
+DAY_COLUMNS = ("day_rentals", "day_since")
+
+
+def rentals_on_day(events, as_of):
+    """
+    Rentals seen per station on as_of's UTC day, up to as_of.
+
+    Indexed by station_id. day_rentals sums the inferred rentals of the intervals
+    that ended that day; day_since is when that day's watching began for the
+    station (never before midnight). A station with no interval that day is
+    absent rather than zero: nothing seen is not the same as nothing rented.
+
+    This is a floor, not a count of trips. It only sees what a poll about once a
+    minute can: a rental and a return inside the same minute cancel out,
+    ambiguous intervals (a van, a capacity change) contribute nothing, and
+    nothing is counted while the collector was not running.
+    """
+    empty = pd.DataFrame(columns=list(DAY_COLUMNS),
+                         index=pd.Index([], name="station_id"))
+    if events.empty:
+        return empty
+    as_of = pd.Timestamp(as_of)
+    midnight = as_of.normalize()
+    today = events[(events["t_end"] > midnight) & (events["t_end"] <= as_of)]
+    if today.empty:
+        return empty
+    grouped = today.groupby("station_id")
+    return pd.DataFrame({
+        "day_rentals": grouped["rentals"].sum().astype(int),
+        "day_since": grouped["t_start"].min().clip(lower=midnight),
+    })

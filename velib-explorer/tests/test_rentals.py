@@ -145,3 +145,47 @@ def test_single_snapshot_yields_no_events():
 def test_empty_input_returns_the_event_schema():
     out = rentals.infer_events(frame([]))
     assert list(out.columns) == list(rentals.EVENT_COLUMNS)
+
+
+def test_rentals_on_day_totals_each_station_up_to_the_moment_asked():
+    events = rentals.infer_events(frame([
+        snap(0, 9, 11), snap(1, 8, 12), snap(2, 6, 14),          # 1 + 2 rentals
+        snap(3, 7, 13),                                           # a return
+        snap(4, 5, 15),                                           # 2 more, after as_of
+        snap(0, 4, 16, station="2"), snap(1, 3, 17, station="2"),
+    ]))
+    day = rentals.rentals_on_day(events, T0 + timedelta(minutes=3))
+    assert day.loc["1", "day_rentals"] == 3
+    assert day.loc["2", "day_rentals"] == 1
+    assert day.loc["1", "day_since"] == pd.Timestamp(T0)
+
+
+def test_rentals_on_day_starts_again_at_midnight_utc():
+    """Yesterday's rentals are not today's, and 'since' is never before midnight
+    even when the interval that straddles it began the evening before."""
+    late = 15 * 60 + 58                                           # 23:58 UTC
+    events = rentals.infer_events(frame([
+        snap(late, 9, 11), snap(late + 1, 7, 13),                 # 2, yesterday
+        snap(late + 3, 6, 14),                                    # 1, ends 00:01
+        snap(late + 5, 5, 15),                                    # 1, today
+    ]))
+    midnight = pd.Timestamp(T0).normalize() + pd.Timedelta(days=1)
+    day = rentals.rentals_on_day(events, midnight + pd.Timedelta(minutes=10))
+    assert day.loc["1", "day_rentals"] == 2
+    assert day.loc["1", "day_since"] == midnight
+
+
+def test_rentals_on_day_does_not_count_what_a_van_took():
+    """An ambiguous interval already carries zero rentals; the day total must
+    not resurrect it."""
+    events = rentals.infer_events(frame([
+        snap(0, 12, 8), snap(1, 4, 16, capacity=22), snap(2, 3, 17, capacity=22)]))
+    day = rentals.rentals_on_day(events, T0 + timedelta(minutes=5))
+    assert day.loc["1", "day_rentals"] == 1
+
+
+def test_rentals_on_day_is_empty_when_nothing_was_seen_that_day():
+    events = rentals.infer_events(frame([snap(0, 9, 11), snap(1, 8, 12)]))
+    day = rentals.rentals_on_day(events, T0 + timedelta(days=3))
+    assert day.empty and list(day.columns) == ["day_rentals", "day_since"]
+    assert rentals.rentals_on_day(rentals.infer_events(frame([])), T0).empty
