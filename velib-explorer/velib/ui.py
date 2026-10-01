@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -286,9 +287,64 @@ def collection_panel():
 # instrument-grade monospace numerals (IBM Plex Mono), with one semantic signal
 # carried everywhere — mint = healthy/available/live, amber = caution, red =
 # fault/suspect (the hot end of the broken-bike map). apply_theme() injects the
-# CSS, a sidebar wordmark, and a matching Plotly template; masthead() renders the
-# one consistent page header.
+# CSS and a matching Plotly template; masthead() renders the one consistent page
+# header. Every colour a page needs is named here, so no page hard-codes a hex.
 # --------------------------------------------------------------------------- #
+
+MINT, MINT_DIM = "#40E0A0", "#2B9E73"
+AMBER, RED = "#E7B53F", "#F2614F"
+SKY, SAGE = "#6FB4FF", "#93A09A"
+
+# Datasets fade with age: the lockdown archive is sage, Dec 2025 sky, live mint.
+SOURCE_COLORS = {"archive2021": SAGE, "kaggle2025": SKY, "live": MINT}
+
+# Both failure modes are faults, so neither gets mint. Empty = amber (no bike),
+# full = sky (no dock), either = red.
+METRIC_COLORS = {"empty_pct": AMBER, "full_pct": SKY, "bad_pct": RED}
+
+# The one heat ramp: healthy mint -> caution amber -> fault red. Maps, Plotly
+# continuous scales and the legend bar all read from these three stops.
+HEAT_STOPS = (MINT_DIM, AMBER, RED)
+HEAT_SCALE = [[0.0, HEAT_STOPS[0]], [0.5, HEAT_STOPS[1]], [1.0, HEAT_STOPS[2]]]
+
+
+def source_color_map():
+    """Plotly color_discrete_map keyed by the dataset labels the charts show."""
+    return {SOURCE_LABELS[s]: colour for s, colour in SOURCE_COLORS.items()}
+
+
+def _hex_rgb(colour):
+    return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def heat_columns(share):
+    """r/g/b integer columns for a 0..1 share, on the mint -> amber -> red ramp.
+
+    Out-of-range shares clamp and missing ones read as 0, so a station with no
+    score is drawn healthy rather than crashing the map layer.
+    """
+    clean = pd.to_numeric(share, errors="coerce").fillna(0.0).clip(0.0, 1.0)
+    stops = [_hex_rgb(colour) for colour in HEAT_STOPS]
+    return pd.DataFrame(
+        {channel: np.interp(clean, [0.0, 0.5, 1.0], [stop[i] for stop in stops])
+         .round().astype(int)
+         for i, channel in enumerate("rgb")},
+        index=clean.index)
+
+
+def heat_legend_html(low, high, title=""):
+    """The legend bar for the heat ramp: a gradient strip over three mono labels."""
+    gradient = ", ".join(HEAT_STOPS)
+    return (
+        '<div class="vlegend">'
+        f'<div class="vlegend-bar" style="background:linear-gradient(90deg, {gradient})"></div>'
+        f'<div class="vlegend-ends"><span>{low}</span><span>{title}</span>'
+        f'<span>{high}</span></div></div>')
+
+
+def heat_legend(low, high, title=""):
+    st.markdown(heat_legend_html(low, high, title), unsafe_allow_html=True)
+
 
 _THEME_CSS = """
 <style>

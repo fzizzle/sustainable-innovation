@@ -120,3 +120,38 @@ def test_a_just_started_collector_is_waiting_for_its_first_poll():
     state, headline, _ = ui.describe_collection(_status(True), NOW)
     assert state == "on"
     assert "first poll" in headline
+
+
+def test_heat_ramp_runs_mint_to_amber_to_red():
+    colours = ui.heat_columns(pd.Series([0.0, 0.5, 1.0]))
+    assert colours.loc[0].tolist() == [43, 158, 115]     # MINT_DIM
+    assert colours.loc[1].tolist() == [231, 181, 63]     # AMBER
+    assert colours.loc[2].tolist() == [242, 97, 79]      # RED
+
+
+def test_heat_ramp_clamps_and_draws_a_missing_score_as_healthy():
+    """A NaN share used to crash the map layer's int cast."""
+    colours = ui.heat_columns(
+        pd.Series([-1.0, 2.0, float("nan")], index=["low", "high", "none"]))
+    assert colours.loc["low"].tolist() == [43, 158, 115]
+    assert colours.loc["high"].tolist() == [242, 97, 79]
+    assert colours.loc["none"].tolist() == [43, 158, 115]
+
+
+def test_heat_columns_assign_straight_onto_a_frame():
+    frame = pd.DataFrame({"share": [0.0, 1.0]}, index=[7, 9])
+    frame[["r", "g", "b"]] = ui.heat_columns(frame["share"])
+    assert frame.loc[9, ["r", "g", "b"]].tolist() == [242, 97, 79]
+
+
+def test_charts_and_legend_use_the_same_ramp_as_the_maps():
+    assert [colour for _, colour in ui.HEAT_SCALE] == list(ui.HEAT_STOPS)
+    html = ui.heat_legend_html("0%", "17.5% or worse", "empty rate")
+    for stop in ui.HEAT_STOPS:
+        assert stop in html
+    for label in ("0%", "17.5% or worse", "empty rate"):
+        assert label in html
+
+
+def test_every_dataset_has_a_colour_keyed_by_its_chart_label():
+    assert set(ui.source_color_map()) == set(ui.SOURCE_LABELS.values())
