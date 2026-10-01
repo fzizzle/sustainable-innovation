@@ -68,7 +68,14 @@ table = ranked.head(top_k)[
         "gap": "Dock gap", "idle_minutes": "Idle (min)",
         "staleness": "Staleness", "gap_score": "Gap score", "score": "Score",
         "flags": "Flags"})
-st.dataframe(table.round(3), width="stretch", hide_index=True, height=440)
+st.dataframe(
+    table.round(3), width="stretch", hide_index=True, height=440,
+    column_config={
+        "Idle (min)": st.column_config.NumberColumn("Idle (min)", format="%.0f"),
+        "Staleness": ui.bar_column("Staleness", 1, "%.2f", color=ui.AMBER),
+        "Gap score": ui.bar_column("Gap score", 1, "%.2f", color=ui.AMBER),
+        "Score": ui.bar_column("Score", table["Score"].max(), "%.2f"),
+    })
 
 st.download_button("Download the round as CSV",
                    ranked.head(top_k).to_csv(index=False).encode(),
@@ -106,12 +113,14 @@ else:
         if uploaded is not None:
             outcome = fieldwork.score_walk(pd.read_csv(uploaded), key)
             cells = st.columns(3)
-            cells[0].metric("Ranked stations with a fault",
+            cells[0].metric("Ranked, with a fault",
                             f"{outcome['top_hit_rate']:.0%}",
-                            f"n={outcome['n_top']}")
-            cells[1].metric("Controls with a fault",
+                            f"n={outcome['n_top']}",
+                            delta_color="off", delta_arrow="off")
+            cells[1].metric("Controls, with a fault",
                             f"{outcome['control_hit_rate']:.0%}",
-                            f"n={outcome['n_control']}")
+                            f"n={outcome['n_control']}",
+                            delta_color="off", delta_arrow="off")
             diff = outcome["difference"]
             cells[2].metric("Difference", f"{diff:+.0%}" if pd.notna(diff) else "n/a")
             if pd.isna(diff):
@@ -125,20 +134,21 @@ mappable = ranked.head(top_k).dropna(subset=["lat", "lon"]).copy()
 if not mappable.empty:
     ceiling = max(float(mappable["score"].max()), 1e-6)
     share = (mappable["score"] / ceiling).clip(0, 1)
-    mappable["r"] = (255 * share).astype(int)
-    mappable["g"] = (180 * (1 - share)).astype(int)
-    mappable["b"] = 60
+    mappable[["r", "g", "b"]] = ui.heat_columns(share)
     mappable["radius"] = 60 + 240 * share
     st.pydeck_chart(pdk.Deck(
         layers=[pdk.Layer("ScatterplotLayer", data=mappable,
                           get_position="[lon, lat]",
-                          get_fill_color="[r, g, b, 190]", get_radius="radius",
-                          pickable=True, radius_min_pixels=4)],
+                          get_fill_color="[r, g, b, 200]", get_radius="radius",
+                          pickable=True, radius_min_pixels=4,
+                          stroked=True, get_line_color=[14, 20, 19, 220],
+                          line_width_min_pixels=1)],
         initial_view_state=pdk.ViewState(
             latitude=float(mappable["lat"].mean()),
-            longitude=float(mappable["lon"].mean()), zoom=11),
+            longitude=float(mappable["lon"].mean()), zoom=12.4),
         tooltip={"text": "{station_name}\nscore {score}\ngap {gap}"},
         map_style=None))
+    ui.heat_legend("lowest on the round", "highest", "score")
 
 st.divider()
 st.subheader("Does it beat guessing?")
@@ -174,7 +184,7 @@ else:
         fig.add_hline(y=base / 100, line_dash="dash",
                       annotation_text="random baseline (rankable pool)")
     fig.update_layout(height=380, showlegend=False)
-    st.plotly_chart(fig, width="stretch")
+    ui.chart(fig)
 
     combined = table.loc[table["method"] == "combined", "lift_over_random"]
     lift = (float(combined.iloc[0])
