@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from velib import feeds
+from velib import config, feeds
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 9, 29, 12, 0, tzinfo=timezone.utc)
@@ -112,3 +112,44 @@ def test_station_missing_from_information_is_dropped():
 
 def test_both_cities_are_registered():
     assert set(feeds.CITIES) == {"paris", "lyon"}
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return json.dumps(self._payload).encode("utf-8")
+
+
+def _opener_for(information, status):
+    def opener(url, timeout=45):
+        return _FakeResponse(information if "information" in url else status)
+    return opener
+
+
+def test_fetch_snapshot_clips_paris_to_the_region():
+    opener = _opener_for(load("paris_information.json"), load("paris_status.json"))
+    df = feeds.fetch_snapshot("paris", now=NOW, opener=opener)
+    # every surviving station sits inside the box
+    assert bool(config.REGION.contains(df["lat"], df["lon"]).all())
+    # Saint-Sulpice (inside) stays; Benjamin Godard (west) and Hopital Mondor
+    # (south) are dropped.
+    ids = set(df["station_id"])
+    assert "6003" in ids
+    assert "16107" not in ids
+    assert "40001" not in ids
+
+
+def test_fetch_snapshot_does_not_clip_lyon():
+    opener = _opener_for(load("lyon_information.json"), load("lyon_status.json"))
+    clipped = feeds.fetch_snapshot("lyon", now=NOW, opener=opener)
+    whole = feeds.parse_lyon(load("lyon_information.json"),
+                             load("lyon_status.json"), NOW)
+    assert len(clipped) == len(whole), "Lyon is the validation set; never clipped"

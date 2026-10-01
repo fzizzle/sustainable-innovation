@@ -208,6 +208,7 @@ class CityFeed:
     status_url: str
     parser: object
     has_labels: bool
+    restrict_to_region: bool
 
 
 CITIES = {
@@ -215,12 +216,12 @@ CITIES = {
         "paris",
         "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_information.json",
         "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_status.json",
-        parse_paris, False),
+        parse_paris, False, True),
     "lyon": CityFeed(
         "lyon",
         "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/station_information.json",
         "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/station_status.json",
-        parse_lyon, True),
+        parse_lyon, True, False),
 }
 
 
@@ -230,4 +231,7 @@ def fetch_snapshot(city, now=None, opener=None):
     now = now or datetime.now(timezone.utc)
     information = _get(feed.information_url, opener)
     status = _get(feed.status_url, opener)
-    return feed.parser(information, status, now)
+    frame = feed.parser(information, status, now)
+    if feed.restrict_to_region and config.REGION is not None:
+        frame = config.REGION.clip(frame).reset_index(drop=True)
+    return frame
