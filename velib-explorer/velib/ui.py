@@ -372,6 +372,20 @@ def rate_columns(frame, names=("Empty %", "Full %"), fmt="%.2f%%"):
             for name in names}
 
 
+def chart(fig):
+    """Render a Plotly figure with our template in charge. Streamlit's own chart
+    theme (the default) would repaint the fonts and colours we set."""
+    st.plotly_chart(fig, width="stretch", theme=None)
+
+
+def index_card(number, page, label, blurb):
+    """One entry on the landing page's index: a numbered, linked card."""
+    with st.container(border=True, height="stretch"):
+        st.markdown(f'<div class="vcard-num">{number}</div>', unsafe_allow_html=True)
+        st.page_link(page, label=label)
+        st.caption(blurb)
+
+
 _THEME_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
@@ -387,6 +401,7 @@ _THEME_CSS = """
   --mint-dim:#2B9E73;
   --amber:  #E7B53F;
   --red:    #F2614F;
+  --sky:    #6FB4FF;
   --sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --serif: 'Fraunces', Georgia, serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -416,7 +431,8 @@ h3 { font-size:1.18rem; color:var(--paper); }
 [data-testid="stMainBlockContainer"], .block-container { padding-top: 2.4rem; }
 [data-testid="stHeader"] { background: transparent; }
 
-/* Numbers read as instruments. */
+/* Numbers read as instruments: paper-white mono on an ink card, mint only on
+   the edge, so a row of four stays calm and the colour stays meaningful. */
 [data-testid="stMetric"] {
   background: var(--ink-2); border:1px solid var(--line); border-radius:12px;
   padding: .85rem 1rem .9rem; position:relative; overflow:hidden;
@@ -429,22 +445,31 @@ h3 { font-size:1.18rem; color:var(--paper); }
   font-family: var(--mono) !important; font-size:.68rem !important; letter-spacing:.16em;
   text-transform:uppercase; color:var(--muted) !important;
 }
-[data-testid="stMetricValue"] {
-  font-family: var(--mono) !important; font-weight:600; color:var(--mint);
-  font-variant-numeric: tabular-nums; letter-spacing:-.01em;
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] p {
+  font-family: var(--mono) !important; font-weight:600; color:var(--paper);
+  font-size:1.9rem; font-variant-numeric: tabular-nums; letter-spacing:-.02em;
 }
 [data-testid="stMetricDelta"], [data-testid="stMetricDelta"] * {
   font-family: var(--mono) !important; font-size:.76rem !important; color:var(--muted) !important;
 }
 
-/* Sidebar + wordmark. */
+/* Sidebar. The wordmark is drawn in the sidebar header, above the page nav. */
 [data-testid="stSidebar"] { background: var(--ink-2); border-right:1px solid var(--line); }
 [data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
-.vbrand { font-family:var(--serif); font-weight:600; font-size:1.35rem; color:var(--paper);
-  line-height:1; letter-spacing:.01em; padding:.1rem 0 1rem; border-bottom:1px solid var(--line); margin-bottom:1rem; }
-.vbrand b { color:var(--mint); }
-.vbrand span { display:block; font-family:var(--mono); font-weight:400; font-size:.62rem;
-  letter-spacing:.3em; text-transform:uppercase; color:var(--muted); margin-top:.45rem; }
+[data-testid="stSidebarHeader"] { justify-content:flex-start; align-items:baseline; }
+[data-testid="stSidebarHeader"]::before, [data-testid="stSidebarHeader"]::after {
+  font-family:var(--serif); font-weight:600; font-size:1.45rem; line-height:1; }
+[data-testid="stSidebarHeader"]::before { content:"Vélib"; order:0; color:var(--paper); }
+[data-testid="stSidebarHeader"]::after { content:"."; order:1; color:var(--mint); }
+[data-testid="stLogoSpacer"] { order:2; flex:1; }
+[data-testid="stSidebarCollapseButton"] { order:3; }
+[data-testid="stNavSectionHeader"], [data-testid="stNavSectionHeader"] * {
+  font-family:var(--mono) !important; font-size:.62rem !important; letter-spacing:.26em;
+  text-transform:uppercase; color:var(--muted) !important; }
+[data-testid="stSidebarNavLink"] { border-radius:8px; transition:background .15s ease; }
+[data-testid="stSidebarNavLink"][aria-current="page"] {
+  background: rgba(64,224,160,.09); box-shadow: inset 2px 0 0 var(--mint); }
+[data-testid="stSidebarNavLink"][aria-current="page"] span { color:var(--paper); }
 
 /* Collector status panel. */
 .vcollect { border:1px solid var(--line); border-left:3px solid var(--muted); border-radius:10px;
@@ -469,8 +494,20 @@ h3 { font-size:1.18rem; color:var(--paper); }
   box-shadow:0 0 0 0 rgba(64,224,160,.6); animation: vpulse 2s infinite; }
 .vmast-title { font-family:var(--serif); font-weight:600; font-size:clamp(1.95rem,3.4vw,3rem);
   line-height:1.02; letter-spacing:-.015em; color:var(--paper); margin:0; }
-.vmast-standfirst { font-family:var(--serif); font-style:italic; font-weight:400; color:var(--muted);
-  font-size:1.06rem; line-height:1.45; margin:.55rem 0 0; max-width:64ch; }
+[data-testid="stMarkdownContainer"] p.vmast-standfirst { font-family:var(--serif); font-style:italic;
+  font-weight:400; color:var(--muted); font-size:1.1rem; line-height:1.45; margin:.55rem 0 0; max-width:64ch; }
+
+/* Heat-ramp legend, and the landing page's index cards. */
+.vlegend { margin:.35rem 0 .9rem; }
+.vlegend-bar { height:10px; border-radius:6px; box-shadow:inset 0 0 0 1px var(--line); }
+.vlegend-ends { display:flex; justify-content:space-between; font-family:var(--mono);
+  font-size:.66rem; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin-top:.35rem; }
+.vcard-num { font-family:var(--mono); font-size:.66rem; letter-spacing:.24em; color:var(--mint-dim); }
+[data-testid="stMain"] [data-testid="stPageLink-NavLink"] { padding-left:0; }
+[data-testid="stMain"] [data-testid="stPageLink-NavLink"] p {
+  font-family:var(--serif); font-weight:600; font-size:1.2rem; color:var(--paper); }
+[data-testid="stMain"] [data-testid="stPageLink-NavLink"]:hover { background:transparent; }
+[data-testid="stMain"] [data-testid="stPageLink-NavLink"]:hover p { color:var(--mint); }
 
 /* Rules, links, captions, selection. */
 hr, [data-testid="stDivider"] hr { border-color: var(--line); }
@@ -480,15 +517,26 @@ hr, [data-testid="stDivider"] hr { border-color: var(--line); }
   color:var(--muted) !important; font-size:.82rem; }
 ::selection { background: rgba(64,224,160,.28); }
 
-/* Inputs / expanders / alerts / tables — cohesive dark surfaces. */
+/* Inputs / expanders / tables / maps — cohesive dark surfaces. */
 [data-testid="stExpander"] { border:1px solid var(--line); border-radius:12px; background:var(--ink-2); }
 [data-testid="stExpander"] summary { font-family:var(--sans); font-weight:500; }
 [data-testid="stExpander"] summary:hover { color:var(--mint); }
 [data-testid="stDataFrame"] { border:1px solid var(--line); border-radius:12px; }
-[data-testid="stAlert"] { background: var(--ink-2) !important; border:1px solid var(--line);
-  border-left:3px solid var(--mint-dim); border-radius:10px; }
+[data-testid="stDeckGlJsonChart"] { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 [data-baseweb="select"] > div, [data-testid="stNumberInput"] input, [data-testid="stTextInput"] input {
   background: var(--ink-2) !important; border-color: var(--line) !important; font-family:var(--mono); }
+
+/* Alerts carry their severity on the edge: sky = note, amber = caution,
+   red = fault, mint = good. The fill is a whisper of the same colour. */
+[data-testid="stAlertContainer"] { border:1px solid var(--line); border-left:3px solid var(--sky);
+  border-radius:10px; background: color-mix(in srgb, var(--sky) 6%, var(--ink-2)) !important; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
+  border-left-color:var(--amber); background: color-mix(in srgb, var(--amber) 7%, var(--ink-2)) !important; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
+  border-left-color:var(--red); background: color-mix(in srgb, var(--red) 8%, var(--ink-2)) !important; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {
+  border-left-color:var(--mint); background: color-mix(in srgb, var(--mint) 6%, var(--ink-2)) !important; }
+[data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] li { color:var(--paper); }
 
 /* Buttons. */
 .stButton > button, [data-testid="stDownloadButton"] > button {
@@ -506,40 +554,44 @@ hr, [data-testid="stDivider"] hr { border-color: var(--line); }
 
 @keyframes vrise { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:none; } }
 @keyframes vpulse { 0%{box-shadow:0 0 0 0 rgba(64,224,160,.55);} 70%{box-shadow:0 0 0 7px rgba(64,224,160,0);} 100%{box-shadow:0 0 0 0 rgba(64,224,160,0);} }
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="stMetric"], .vmast, .vmast-live::before { animation:none; }
+}
 </style>
 """
 
-_SIDEBAR_BRAND = '<div class="vbrand">Vélib<b>.</b><span>field monitor</span></div>'
-
-
 def _plotly_template():
     import plotly.graph_objects as go
-    return go.layout.Template(layout=dict(
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="IBM Plex Sans, sans-serif", color="#C7CEC8", size=13),
-        title=dict(font=dict(family="Fraunces, serif", color="#EAEDE8", size=20), x=0.01),
-        colorway=["#40E0A0", "#E7B53F", "#F2614F", "#6FB4FF", "#C792EA", "#93A09A"],
-        legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
-        hoverlabel=dict(font=dict(family="IBM Plex Mono, monospace", size=12),
-                        bgcolor="#141C1A", bordercolor="#28332F"),
-        xaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
-                   title=dict(font=dict(size=12, color="#93A09A"))),
-        yaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
-                   title=dict(font=dict(size=12, color="#93A09A"))),
-        margin=dict(t=52, r=18, b=46, l=58),
-    ))
+    return go.layout.Template(
+        data=dict(
+            scatter=[go.Scatter(line=dict(width=2.2), marker=dict(size=6))],
+            bar=[go.Bar(marker=dict(line=dict(width=0)))]),
+        layout=dict(
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(family="IBM Plex Sans, sans-serif", color="#C7CEC8", size=13),
+            title=dict(font=dict(family="Fraunces, serif", color="#EAEDE8", size=20), x=0.01),
+            colorway=[SKY, AMBER, MINT, "#C792EA", RED, SAGE],
+            colorscale=dict(sequential=HEAT_SCALE),
+            barcornerradius=4,
+            legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
+            hoverlabel=dict(font=dict(family="IBM Plex Mono, monospace", size=12),
+                            bgcolor="#141C1A", bordercolor="#28332F"),
+            xaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
+                       title=dict(font=dict(size=12, color="#93A09A"))),
+            yaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
+                       title=dict(font=dict(size=12, color="#93A09A"))),
+            margin=dict(t=52, r=18, b=46, l=58),
+        ))
 
 
 def apply_theme():
-    """Inject the Nocturne theme: CSS, sidebar wordmark, and the Plotly default
-    template. Call once at the top of every page, right after set_page_config."""
+    """Inject the Nocturne theme: CSS and the Plotly default template. Call once
+    at the top of every page, right after set_page_config."""
     import plotly.io as pio
-    if "velib" not in pio.templates:
-        pio.templates["velib"] = _plotly_template()
+    pio.templates["velib"] = _plotly_template()
     pio.templates.default = "plotly_dark+velib"
     st.markdown(_THEME_CSS, unsafe_allow_html=True)
-    st.sidebar.markdown(_SIDEBAR_BRAND, unsafe_allow_html=True)
 
 
 def masthead(title, kicker="Vélib′ · field monitor", standfirst=None, live=None):

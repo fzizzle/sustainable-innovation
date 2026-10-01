@@ -1,10 +1,17 @@
 # Nocturne field-monitor theme. Fine typography and surfaces are layered on top
-# in velib.ui.apply_theme(); these base tokens stop the white first-paint and
-# tint the native widgets (sliders, checkboxes, focus rings) in signal mint.
+# in velib.ui.apply_theme(); these base tokens stop the white first-paint, tint
+# the native widgets (sliders, checkboxes, focus rings) in signal mint, and give
+# the canvas-drawn tables — which CSS cannot reach — the same fonts and borders.
 [theme]
 base = "dark"
 primaryColor = "#40E0A0"
 backgroundColor = "#0E1413"
 secondaryBackgroundColor = "#141C1A"
 textColor = "#EAEDE8"
-font = "sans serif"
+linkColor = "#40E0A0"
+borderColor = "#28332F"
+dataframeHeaderBackgroundColor = "#141C1A"
+baseRadius = "0.6rem"
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, sans-serif"
+headingFont = "Fraunces:https://fonts.googleapis.com/css2?family=Fraunces:wght@600&display=swap, serif"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap, monospace"
