@@ -24,6 +24,7 @@ RANKING_COLUMNS = (
     "gap", "idle_minutes", "staleness", "gap_score", "score", "suspect_bikes",
     "flags",
 )
+CERTAINTY_COLUMNS = RANKING_COLUMNS + ("likelihood", "broken_estimate")
 
 DEFAULT_WEIGHT_GAP = 0.5
 DEFAULT_MIN_BIKES = 1
@@ -209,3 +210,45 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     ranked = latest[latest["bikes"].astype("Float64").fillna(0) >= min_bikes]
     ranked = ranked.sort_values("score", ascending=False)
     return ranked[list(RANKING_COLUMNS)].reset_index(drop=True)
+
+
+def certainty_frame(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
+                    as_of=None):
+    """
+    Per-station suspicion for the live map: EVERY station (min_bikes=0), each
+    with a [0,1] `likelihood` and an integer `broken_estimate`.
+
+    likelihood = weight_gap * gap_score + (1 - weight_gap) * staleness. This is
+    the same blend rank_stations multiplies by suspect_bikes for its urgency
+    score, but kept in [0,1] here so it can drive colour intensity directly. It
+    is a RELATIVE suspicion index, not a calibrated probability, and — Paris
+    publishing no disabled counts — cannot be validated there.
+
+    broken_estimate = max(dock gap, 0): docks that are neither free nor holding a
+    rentable bike. It cannot tell a broken bike from a broken dock.
+
+    as_of: if given, only snapshots at or before it (and events ending at or
+    before it) are used, so the caller can scrub back through time. `rates` are
+    passed through unchanged — estimated once over the whole window — because the
+    time-varying signal is the gap and the idle spell, which as_of does move;
+    re-estimating the slow, weak demand rate per frame is not worth the cost.
+
+    Builds only on rank_stations, so it inherits the guarantee that no disabled
+    label is ever read.
+    """
+    if as_of is not None and not snapshots.empty:
+        snapshots = snapshots[snapshots["ts"] <= as_of]
+        if not events.empty:
+            events = events[events["t_end"] <= as_of]
+    ranked = rank_stations(snapshots, events, rates,
+                           weight_gap=weight_gap, min_bikes=0)
+    if ranked.empty:
+        return ranked.reindex(columns=list(CERTAINTY_COLUMNS))
+    ranked = ranked.copy()
+    ranked["likelihood"] = (
+        weight_gap * ranked["gap_score"]
+        + (1.0 - weight_gap) * ranked["staleness"]
+    ).clip(0.0, 1.0).astype(float)
+    ranked["broken_estimate"] = (ranked["gap"].astype("Float64").fillna(0)
+                                 .clip(lower=0).astype(int))
+    return ranked[list(CERTAINTY_COLUMNS)]

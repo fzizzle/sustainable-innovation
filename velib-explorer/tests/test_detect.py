@@ -196,3 +196,57 @@ def test_rank_stations_refuses_a_multi_city_frame():
     events = rentals.infer_events(snaps)
     with pytest.raises(ValueError, match="one city"):
         detect.rank_stations(snaps, events, {("1", 8): 6.0})
+
+
+def _series_snaps():
+    # one station, gap grows over time: offset 0 gap=5, offset 30 gap=9
+    return frame([
+        snap(0, bikes=5, docks=10, capacity=20, station="1"),
+        snap(30, bikes=1, docks=10, capacity=20, station="1"),
+    ])
+
+
+def test_certainty_frame_has_likelihood_and_broken_estimate():
+    snaps = frame([snap(0, bikes=4, docks=10, capacity=20, station="1")])
+    events = rentals.infer_events(snaps)
+    cf = detect.certainty_frame(snaps, events, {}, weight_gap=1.0)
+    assert set(["likelihood", "broken_estimate"]).issubset(cf.columns)
+    row = cf.iloc[0]
+    # gap = 20 - 4 - 10 = 6 -> gap_score saturates at 1.0 -> likelihood 1.0 (w=1)
+    assert row["likelihood"] == pytest.approx(1.0)
+    assert row["broken_estimate"] == 6
+    assert 0.0 <= cf["likelihood"].min() and cf["likelihood"].max() <= 1.0
+
+
+def test_certainty_frame_includes_every_station_even_with_zero_bikes():
+    snaps = frame([snap(0, bikes=0, docks=18, capacity=20, station="empty")])
+    cf = detect.certainty_frame(snaps, rentals.infer_events(snaps), {})
+    assert "empty" in set(cf["station_id"]), "min_bikes=0: all stations are plotted"
+
+
+def test_certainty_frame_likelihood_follows_the_weight():
+    # a station with both a gap and demand-driven staleness
+    snaps = frame([snap(0, bikes=3, docks=10, capacity=20, station="1"),
+                   snap(120, bikes=3, docks=10, capacity=20, station="1")])
+    events = rentals.infer_events(snaps)
+    rates = {("1", 8): 12.0}
+    gap_only = detect.certainty_frame(snaps, events, rates, weight_gap=1.0).iloc[0]
+    stale_only = detect.certainty_frame(snaps, events, rates, weight_gap=0.0).iloc[0]
+    assert gap_only["likelihood"] == pytest.approx(gap_only["gap_score"])
+    assert stale_only["likelihood"] == pytest.approx(stale_only["staleness"])
+
+
+def test_certainty_frame_as_of_uses_only_earlier_state():
+    snaps = _series_snaps()
+    events = rentals.infer_events(snaps)
+    early = detect.certainty_frame(snaps, events, {}, as_of=T0).iloc[0]
+    late = detect.certainty_frame(snaps, events, {},
+                                  as_of=T0 + timedelta(minutes=30)).iloc[0]
+    assert early["broken_estimate"] == 5   # gap at offset 0
+    assert late["broken_estimate"] == 9    # gap at offset 30
+
+
+def test_certainty_frame_empty_input_has_the_columns():
+    cf = detect.certainty_frame(frame([]), rentals.infer_events(frame([])), {})
+    assert list(cf.columns) == list(detect.CERTAINTY_COLUMNS)
+    assert cf.empty
