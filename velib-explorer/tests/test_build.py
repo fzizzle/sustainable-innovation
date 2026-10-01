@@ -6,10 +6,10 @@ import pytest
 from velib import build, config
 
 ARCHIVE_SAMPLE = (
-    '2020-11-26T12:59Z,10,0,0,Alpha,"48.10000,2.10000",True\n'
-    '2020-11-26T12:59Z,10,5,5,Beta,"48.20000,2.20000",True\n'
-    '2020-11-26T13:14Z,10,0,0,Alpha,"48.10000,2.10000",True\n'
-    '2020-11-26T13:14Z,10,1,0,Beta,"48.20000,2.20000",True\n'
+    '2020-11-26T12:59Z,10,0,0,Alpha,"48.85000,2.33000",True\n'
+    '2020-11-26T12:59Z,10,5,5,Beta,"48.86000,2.35000",True\n'
+    '2020-11-26T13:14Z,10,0,0,Alpha,"48.85000,2.33000",True\n'
+    '2020-11-26T13:14Z,10,1,0,Beta,"48.86000,2.35000",True\n'
 )
 
 
@@ -107,3 +107,43 @@ def test_aggregates_ignore_invalid_observations(tmp_path, monkeypatch):
     assert timeline.iloc[0]["obs"] == 1, "only the operative station counts"
     station = pd.read_parquet(paths["station"])
     assert set(station["station_key"]) == {"a"}
+
+
+def test_build_archive_parquet_drops_out_of_region_rows(tmp_path):
+    sample = (
+        '2020-11-26T12:59Z,10,1,0,Inside,"48.85000,2.33000",True\n'   # in the box
+        '2020-11-26T12:59Z,10,1,0,Outside,"48.20000,2.20000",True\n'  # far south-west
+    )
+    csv = tmp_path / config.ARCHIVE_CSV_NAME
+    csv.write_text(sample, encoding="utf-8")
+    zpath = tmp_path / "stations.zip"
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(csv, arcname=config.ARCHIVE_CSV_NAME)
+
+    out = tmp_path / "archive2021.parquet"
+    n = build.build_archive_parquet(zpath, out, chunksize=1)
+    assert n == 1, "only the in-region station is written"
+    df = pd.read_parquet(out)
+    assert set(df["station_key"]) == {"inside"}
+
+
+def test_build_source_parquet_clips_live_to_region(tmp_path, monkeypatch):
+    live_csv = tmp_path / "velib_extended.csv"
+    live_csv.write_text(
+        "time,station_code,station_id,station_name,station_geo,capacity,"
+        "available_mechanical,available_electrical,num_bikes_available,"
+        "num_docks_available,dock_gap,is_installed,is_renting,is_returning,"
+        "last_reported\n"
+        '2026-09-25T12:23Z,6003,1,Saint-Sulpice,"48.85165,2.33081",20,'
+        "5,5,10,10,0,1,1,1,1790337450\n"
+        '2026-09-25T12:23Z,40001,2,Hopital Mondor,"48.79892,2.45375",28,'
+        "0,0,0,16,12,1,0,1,1790337496\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "live.parquet"
+    monkeypatch.setattr(config, "LIVE_CSV", live_csv)
+    monkeypatch.setattr(config, "source_parquet", lambda s: out)
+
+    build.build_source_parquet("live")
+    df = pd.read_parquet(out)
+    assert set(df["station_id"]) == {1}, "only the in-region station survives"

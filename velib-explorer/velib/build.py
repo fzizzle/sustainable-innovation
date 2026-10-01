@@ -26,6 +26,11 @@ ARCHIVE_URL = ("https://github.com/lovasoa/historique-velib-opendata"
 ARCHIVE_SHA256 = "ccdb67732d0cd69f5611d9c070c03d7f5fb3b0e272fc9f31632cdaaab1e7a01c"
 
 
+def _restrict(frame):
+    """Clip a unified frame to the study region (config.REGION); no-op if unset."""
+    return config.REGION.clip(frame) if config.REGION is not None else frame
+
+
 def ensure_archive_zip(search_dirs=None):
     """
     Return a path to stations.zip, fetching it if needed.
@@ -55,6 +60,9 @@ def build_archive_parquet(zip_path, out_path, chunksize=1_000_000):
         with zipfile.ZipFile(zip_path) as archive:
             with archive.open(config.ARCHIVE_CSV_NAME) as handle:
                 for chunk in loaders.load_archive_chunks(handle, chunksize=chunksize):
+                    chunk = _restrict(chunk)
+                    if chunk.empty:
+                        continue
                     table = pa.Table.from_pandas(chunk, schema=schema,
                                                  preserve_index=False)
                     if writer is None:
@@ -77,10 +85,10 @@ def build_source_parquet(source):
     if source == "archive2021":
         build_archive_parquet(ensure_archive_zip(), out)
     elif source == "kaggle2025":
-        loaders.load_kaggle(config.KAGGLE_PARQUET).to_parquet(
+        _restrict(loaders.load_kaggle(config.KAGGLE_PARQUET)).to_parquet(
             out, index=False, compression="zstd")
     elif source == "live":
-        loaders.load_live(config.LIVE_CSV).to_parquet(
+        _restrict(loaders.load_live(config.LIVE_CSV)).to_parquet(
             out, index=False, compression="zstd")
     else:
         raise ValueError(f"unknown source {source!r}")
