@@ -71,18 +71,37 @@ python3 -m pytest
 
 ## Look and feel
 
-Every colour and font lives in `velib/ui.py` (plus `.streamlit/config.toml` for
-the canvas-drawn tables). Views never hard-code a hex; they use:
+The app's look is **Graphite** (neutral dark, one typeface). Three more are kept
+in reserve and can be picked from **Theme** in the sidebar: **Nocturne**
+(ink-green, serif headlines), **Signal** (condensed capitals, hazard yellow) and
+**Papier** (light, for the printed report). The default is `DEFAULT` in
+`velib/themes.py`, mirrored in `.streamlit/config.toml` for the first paint. The choice is saved to `data/theme.txt`, so it survives a refresh and a
+restart. It is a setting of the app, not of a browser tab: Streamlit's own theme
+options are server-wide, so everyone looking at the same server sees the same
+theme.
 
-- **Heat ramp** — `ui.heat_columns(share)` for map dots, `ui.HEAT_SCALE` for
+A theme is one entry in `velib/themes.py`. It names its colours by the job they
+do — `ok`, `caution`, `fault`, `note`, `accent` … — never by hue, and
+`tests/test_themes.py` checks every theme for legibility and completeness. To add
+a look, add a `Theme(...)` there; nothing else needs to change. Views never
+hard-code a colour; they use:
+
+- **Heat ramp** — `ui.heat_columns(share)` for map dots, `ui.heat_scale()` for
   Plotly continuous colour, `ui.heat_legend(low, high, title)` for the bar under
-  a map. Mint → amber → red.
-- **Metrics** — `ui.METRIC_COLORS`: empty is amber, full is sky, either is red.
-- **Datasets** — `ui.SOURCE_COLORS` / `ui.source_color_map()`: the archive is
-  sage, Dec 2025 sky, the live log mint.
+  a map. Calm → caution → fault.
+- **Metrics** — `ui.metric_colors()`: empty is the caution colour, full the note
+  colour, either the fault colour.
+- **Datasets** — `ui.source_color_map()`: the archive is the "past" colour, the
+  live log the "ok" colour.
 - **Tables** — `ui.rate_columns(frame)` and `ui.bar_column(label, ceiling)`.
 - **Charts** — `ui.chart(fig)`, never `st.plotly_chart` directly: Streamlit's
   default chart theme would repaint the template.
+- **Anything else** — `ui.theme()` for the active theme, `ui.rgba(colour, alpha)`
+  for a map layer.
+
+Fonts are shipped in `static/fonts` and served by the app itself
+(`server.enableStaticServing`), so the pages do not depend on a third-party font
+host. Restart Streamlit after changing `.streamlit/config.toml`.
 
 Views live in `views/` and are registered, grouped and titled in `app.py`. The
 directory is deliberately not called `pages/`: with that name Streamlit serves a
@@ -139,13 +158,38 @@ honest baselines are in `../docs/validation-log.md`.
 
 ### Live map (Les Halles proof of concept)
 
-The **Live map** page highlights every station in the densest hub — Les Halles /
-Châtelet — by how strongly the detector suspects a broken bike: colour is the
-likelihood `w·gap_score + (1−w)·staleness` (a **relative suspicion index in
-[0,1], not a calibrated probability**, and unverifiable on Paris), and circle
-size is the estimated broken count `max(dock gap, 0)`. A scrubber replays the
+The **Live map** page colours every renting station in the densest hub — Les
+Halles / Châtelet — by how strongly the detector suspects a broken bike, green to
+red: colour is the likelihood `w·gap_score + (1−w)·staleness` (a **relative
+suspicion index in [0,1], not a calibrated probability**, and unverifiable on
+Paris). A flagged station is drawn large with a pale ring, sized by the estimated
+broken count `max(dock gap, 0)`; the rest stay small. A scrubber replays the
 collected history; the page auto-refreshes every 60 s, which is as fresh as the
 once-a-minute GBFS feed gets. The focus box is `config.LIVE_FOCUS`.
+
+Hovering a station shows its docks, the signals behind its suspicion, and the
+rentals seen there that UTC day with the time the count starts from. That total
+is a floor, not a trip count: it is inferred from polls about a minute apart, so
+a rental and a return inside the same minute cancel out, a rebalancing van's
+interval counts for nothing, and nothing is counted while the collector was off.
+
+Above the map, **Follow live** keeps the page on the latest poll; switch it off
+and the slider beside it replays any poll collected so far, with everything on
+the page (flags, tooltips, the panel below) recomputed as of that moment.
+
+Clicking a station opens a panel under the map with its day so far, one row per
+dock: time runs left to right and each row is coloured by what it held at each
+poll — a mechanical bike, an electric one, nothing (free), or unaccounted for.
+Beneath it are the rentals and returns seen per ten minutes. The clicked station
+wears an accent ring; click it again, or click empty map, to close the panel.
+
+The rows are **slots, not the station's numbered docks**. The feed publishes
+counts per station and never says which dock is which, so `history.slot_history`
+lays the counts onto the rows so that as little as possible changes between
+polls, and when a bike leaves it is taken to be the most recent arrival. A row
+that holds a bike all day is therefore the *most* that could have sat there
+untouched ("Sat all day, at most"), not proof that one did. A blank column is a
+break in collection.
 
 The sidebar controls and the scrubber position are kept in the URL, so a browser
 refresh or a shared link reopens the same view rather than the defaults.
