@@ -55,7 +55,7 @@ def render_live():
     else:
         as_of = st.select_slider(
             "Time", options=times, value=times[-1],
-            format_func=lambda t: pd.Timestamp(t).strftime("%d %b %H:%M"),
+            format_func=lambda t: pd.Timestamp(t).strftime("%d %b %H:%M UTC"),
             key="live_time")
 
     cf = detect.certainty_frame(snaps, events, rates,
@@ -66,14 +66,14 @@ def render_live():
         return
 
     total_broken = int(cf["broken_estimate"].sum())
-    worst = cf.iloc[0]
+    worst = cf.loc[cf["likelihood"].idxmax()]
     cols = st.columns(4)
     cols[0].metric("Stations in view", f"{len(cf)}")
     cols[1].metric("Estimated broken bikes", f"{total_broken}")
     cols[2].metric("Most-suspect station",
                    f"{worst['likelihood']:.0%}", worst["station_name"],
                    delta_color="off")
-    cols[3].metric("As of", pd.Timestamp(as_of).strftime("%d %b %H:%M"))
+    cols[3].metric("As of", pd.Timestamp(as_of).strftime("%d %b %H:%M UTC"))
 
     # Colour: faint green (unsuspicious) -> hot red (suspect), by likelihood.
     # Size: the estimated broken count, so a big red dot = many likely-broken bikes.
