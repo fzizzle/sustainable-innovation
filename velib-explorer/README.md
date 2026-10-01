@@ -98,6 +98,16 @@ Validated on Lyon, whose GBFS publishes `num_vehicles_disabled`. Vélib' does no
 which is why Lyon is the test set and Paris is the application. Results and the
 honest baselines are in `../docs/validation-log.md`.
 
+### Live map (Les Halles proof of concept)
+
+The **Live map** page highlights every station in the densest hub — Les Halles /
+Châtelet — by how strongly the detector suspects a broken bike: colour is the
+likelihood `w·gap_score + (1−w)·staleness` (a **relative suspicion index in
+[0,1], not a calibrated probability**, and unverifiable on Paris), and circle
+size is the estimated broken count `max(dock gap, 0)`. A scrubber replays the
+collected history; the page auto-refreshes every 60 s, which is as fresh as the
+once-a-minute GBFS feed gets. The focus box is `config.LIVE_FOCUS`.
+
 **The baseline is high.** About 40-45% of Lyon stations have a disabled vehicle at
 any moment, so random precision@20 is already ~0.40-0.45. Read the lift over
 random, never the raw precision.

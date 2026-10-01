@@ -176,3 +176,18 @@ FINAL WHOLE-BRANCH REVIEW (opus): verdict READY with 3 blocking reporting items.
  Blocking 3: validate.py:118 sorts on gap_score alone, which saturates at 6, so the top-20 boundary falls inside a 15-way tie for 13 slots; precision is 0.85-0.90 depending on tie order, and sort_values defaults to non-stable quicksort.
  Ruling: fix all three plus the capacity-change test, the README contradiction, and a single-city guard on rank_stations, in ONE fix wave. Do NOT act on design questions (a) not_renting separation and (b) ordering by absolute gap / dropping suspect_bikes / raising GAP_SATURATION — those change what the product does, not whether it is correct, and are the user's call. Cost if wrong: the user overrules and we change the ordering later, which is a small edit to one function.
  IMPORTANT SCIENTIFIC FINDING from the review: staleness is inert for a reason the log misstates. alpha=5.0 hours of prior against a median 0.47 h of per-station-hour exposure means estimated rates span only 4.68-9.51 around a global 5.63 (std 0.55), so the demand term is effectively constant and staleness degenerates to a monotone function of idle time carrying no demand information. The log blames short spells; the prior swamping the data is the larger cause, and it means the sweep's monotonicity is partly structural.
+
+## 2026-10-01 — live map, time scrubber, 60 s polling
+
+Added a `pages/7_Live_map.py` proof of concept over the Les Halles / Châtelet
+cluster (`config.LIVE_FOCUS`, 45 stations — the densest corner of the collected
+network). Colour encodes a `[0,1]` likelihood `w·gap_score + (1−w)·staleness`
+(`detect.certainty_frame`), size encodes `max(dock gap, 0)` as the estimated
+broken count. The likelihood is stated on the page as a relative suspicion
+index, **not** a calibrated probability, and unverifiable on Paris — the Lyon
+validation remains the only honest score. `certainty_frame` builds only on
+`rank_stations`, so the disabled-label prohibition still holds. The scrubber
+uses an `as_of` cut-off; auto-refresh is `st.fragment(run_every=60)` with an
+mtime freshness token (`ui.snapshot_mtime`). Poller cadence raised 120 s → 60 s
+— the feed refreshes ~1/min and timestamps are minute-truncated, so that is the
+fastest useful rate.
