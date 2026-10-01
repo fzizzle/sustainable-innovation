@@ -69,6 +69,26 @@ offline station is not a rebalancing failure.
 python3 -m pytest
 ```
 
+## Look and feel
+
+Every colour and font lives in `velib/ui.py` (plus `.streamlit/config.toml` for
+the canvas-drawn tables). Views never hard-code a hex; they use:
+
+- **Heat ramp** — `ui.heat_columns(share)` for map dots, `ui.HEAT_SCALE` for
+  Plotly continuous colour, `ui.heat_legend(low, high, title)` for the bar under
+  a map. Mint → amber → red.
+- **Metrics** — `ui.METRIC_COLORS`: empty is amber, full is sky, either is red.
+- **Datasets** — `ui.SOURCE_COLORS` / `ui.source_color_map()`: the archive is
+  sage, Dec 2025 sky, the live log mint.
+- **Tables** — `ui.rate_columns(frame)` and `ui.bar_column(label, ceiling)`.
+- **Charts** — `ui.chart(fig)`, never `st.plotly_chart` directly: Streamlit's
+  default chart theme would repaint the template.
+
+Views live in `views/` and are registered, grouped and titled in `app.py`. The
+directory is deliberately not called `pages/`: with that name Streamlit serves a
+deep link on a freshly started server without running `app.py`, and the grouped
+navigation disappears.
+
 ## Known limitation: colliding station names
 
 The cross-era join key is the normalised station name, because the 2020-21
