@@ -155,3 +155,17 @@ def test_charts_and_legend_use_the_same_ramp_as_the_maps():
 
 def test_every_dataset_has_a_colour_keyed_by_its_chart_label():
     assert set(ui.source_color_map()) == set(ui.SOURCE_LABELS.values())
+
+
+def test_rate_columns_share_one_scale_and_follow_the_chart_colours():
+    frame = pd.DataFrame({"Empty %": [2.0, 6.0], "Full %": [8.5, 1.0]})
+    columns = ui.rate_columns(frame)
+    assert columns["Empty %"]["type_config"]["max_value"] == 8.5
+    assert columns["Full %"]["type_config"]["max_value"] == 8.5
+    assert columns["Empty %"]["type_config"]["color"] == ui.AMBER
+    assert columns["Full %"]["type_config"]["color"] == ui.SKY
+
+
+def test_bar_column_keeps_a_usable_scale_for_an_empty_or_all_zero_column():
+    assert ui.bar_column("Score", float("nan"))["type_config"]["max_value"] == 1.0
+    assert ui.bar_column("Score", 0)["type_config"]["max_value"] == 1.0

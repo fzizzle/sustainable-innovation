@@ -346,6 +346,32 @@ def heat_legend(low, high, title=""):
     st.markdown(heat_legend_html(low, high, title), unsafe_allow_html=True)
 
 
+# Table bars follow the same code as the charts; anything else that measures a
+# fault (a score, a suspicion, a chronic-failure share) is red.
+_RATE_COLORS = {"Empty %": AMBER, "Full %": SKY}
+
+
+def bar_column(label, ceiling, fmt="%.1f%%", color=RED, width=None):
+    """A table column drawn as a bar from 0 to `ceiling`."""
+    if not ceiling > 0:
+        ceiling = 1.0
+    return st.column_config.ProgressColumn(
+        label, format=fmt, min_value=0, max_value=float(ceiling), color=color,
+        width=width)
+
+
+def rate_columns(frame, names=("Empty %", "Full %"), fmt="%.2f%%"):
+    """Bar columns for failure rates, all on one scale.
+
+    Scaled to the largest value on show rather than 100: failure rates sit in
+    the single digits, and against a 0-100 axis every bar is a sliver. Shared
+    across the columns so a bar is the same share of the time in each.
+    """
+    worst = frame[list(names)].max().max()
+    return {name: bar_column(name, worst, fmt, _RATE_COLORS.get(name, RED))
+            for name in names}
+
+
 _THEME_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
