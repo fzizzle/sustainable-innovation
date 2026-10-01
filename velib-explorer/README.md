@@ -124,8 +124,9 @@ The live map is a **dispatch tool**, not a browser: a station is **flagged** onl
 when it is renting, its likelihood clears the sidebar **confidence** bar (default
 0.75), and its dock gap has **persisted** for at least K consecutive polls
 (default 3 ≈ 3 min, so rebalancing vans and one-poll blips don't trigger it).
-The headline is **expected broken units** `Σ L·max(g,0)` over the flagged set,
-which discounts each station by its own confidence rather than summing raw gaps.
+The headline is **confidence-weighted units** `Σ L·max(g,0)` over the flagged set,
+which discounts each station by its own suspicion rather than summing raw gaps (a
+weighted count, not a calibrated expectation — `L` is not a probability).
 Unflagged stations are dimmed to context. The methodology panel cites the
 staleness (Kaspi–Raviv–Tzur 2016; Poisson/exponential), turnover (empirical-Bayes
 shrinkage) and validation (precision@k) methods with links.

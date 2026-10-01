@@ -104,7 +104,11 @@ def render_live():
     cols[0].metric("Flagged to visit", f"{len(flagged_df)}",
                    f"≥{confidence:.0%} · held ≥{int(min_persist)} polls",
                    delta_color="off")
-    cols[1].metric("Expected broken units", f"{expected_broken}")
+    cols[1].metric(
+        "Confidence-weighted units", f"{expected_broken}",
+        help="Σ likelihood × unrentable units over the flagged stations — each "
+             "discounted by its own suspicion. L is not a calibrated probability, "
+             "so this is a weighted count, not a true expectation.")
     if not flagged_df.empty:
         worst = flagged_df.loc[flagged_df["likelihood"].idxmax()]
         cols[2].metric("Top suspect", f"{worst['likelihood']:.0%}",
@@ -212,8 +216,9 @@ with st.expander("How this is calculated", expanded=True):
         "renting, clears the confidence bar, and its gap has persisted for the set number "
         "of polls. Renting stations below the bar are **dimmed** to context; **out-of-service** "
         "(not renting) stands are **greyed** and never flagged — their gap is almost surely "
-        "dead docks and their silence just emptiness. The headline *expected broken units* "
-        "discounts each flagged station by its own likelihood.")
+        "dead docks and their silence just emptiness. The headline "
+        "*confidence-weighted units* discounts each flagged station by its own "
+        "likelihood — a weighted count, not a calibrated expectation.")
 
     with st.container(border=True):
         st.markdown(
