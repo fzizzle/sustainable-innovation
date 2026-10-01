@@ -30,27 +30,33 @@ ui.masthead("Live broken-bike map", kicker="Les Halles · live",
             standfirst="Suspicion by colour, likely-broken count by size — "
             "refreshed every minute from the live Vélib' feed.")
 
+ui.collection_panel()
+
 if CITY not in ui.snapshot_cities():
-    st.error("No Paris snapshots collected yet. Start the poller:\n\n"
-             "`cd velib-explorer && ./run_poller.sh &`")
+    st.error("No Paris snapshots collected yet. Press **Start collecting** in "
+             "the sidebar, or run `python3 -m velib.poller start`.")
     st.stop()
 
+# Every control is bound to the URL, so a browser refresh (which starts a new
+# Streamlit session) or a shared link restores the same view instead of
+# snapping back to the defaults.
 weight_gap = st.sidebar.slider(
     "Weight on the dock gap (vs Kaspi staleness)", 0.0, 1.0, 0.5, 0.05,
-    key="live_weight")
+    key="live_weight", bind="query-params")
 confidence = st.sidebar.slider(
     "Confidence to flag a station", 0.0, 1.0, 0.75, 0.05, format="%.2f",
-    key="live_tau",
+    key="live_tau", bind="query-params",
     help="Only stations at least this suspicious are flagged to visit and "
          "counted. L is a relative suspicion index, not a probability, so this "
          "is a tuning knob — raise it until the flagged set is worth a trip.")
 min_persist = st.sidebar.number_input(
     "...and the gap held for at least (polls)", 1, 20, 3, 1, key="live_persist",
+    bind="query-params",
     help="A dock gap must survive this many consecutive polls (~1 min each) "
          "before a station is flagged, so rebalancing vans and one-off "
          "mis-reports don't trigger it.")
 follow_live = st.sidebar.checkbox("Follow live (latest poll)", value=True,
-                                  key="live_follow")
+                                  key="live_follow", bind="query-params")
 st.sidebar.caption(
     f"Auto-refreshes every {REFRESH_SECONDS}s. The feed itself only updates "
     "about once a minute, so that is as fresh as the data gets.")
@@ -70,10 +76,13 @@ def render_live():
     if follow_live or len(times) == 1:
         as_of = times[-1]
     else:
-        as_of = st.select_slider(
-            "Time", options=times, value=times[-1],
-            format_func=lambda t: pd.Timestamp(t).strftime("%d %b %H:%M UTC"),
-            key="live_time")
+        # Options are the display strings themselves, since that is what the URL
+        # binding stores. Seconds keep them unique: two polls can share a minute.
+        stamps = {pd.Timestamp(t).strftime("%d %b %H:%M:%S UTC"): t for t in times}
+        picked = st.select_slider(
+            "Time", options=list(stamps), value=list(stamps)[-1],
+            key="live_time", bind="query-params")
+        as_of = stamps[picked]
 
     cf = detect.certainty_frame(snaps, events, rates,
                                 weight_gap=weight_gap, as_of=as_of)

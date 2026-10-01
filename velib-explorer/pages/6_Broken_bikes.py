@@ -18,10 +18,12 @@ ui.apply_theme()
 ui.masthead("The morning round", kicker="Broken-bike detector",
             standfirst="Which stations a mechanic should visit — and whether the ranking actually beats guessing.")
 
+ui.collection_panel()
+
 cities = ui.snapshot_cities()
 if not cities:
-    st.error("No snapshots collected yet. Start the poller:\n\n"
-             "`cd velib-explorer && ./run_poller.sh &`")
+    st.error("No snapshots collected yet. Press **Start collecting** in the "
+             "sidebar, or run `python3 -m velib.poller start`.")
     st.stop()
 
 city = st.sidebar.selectbox("City", cities, index=cities.index("paris")
@@ -31,7 +33,7 @@ weight_gap = st.sidebar.slider(
 min_bikes = st.sidebar.number_input("Minimum bikes at the station", 0, 20, 1)
 top_k = st.sidebar.number_input("Stations on the round", 5, 100, 20, 5)
 
-snapshots, events, rates = ui.load_snapshot_data(city)
+snapshots, events, rates = ui.load_snapshot_data(city, ui.snapshot_mtime(city))
 if snapshots.empty:
     st.warning("No data for this city yet.")
     st.stop()

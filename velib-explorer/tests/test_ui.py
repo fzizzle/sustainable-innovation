@@ -73,3 +73,50 @@ def test_load_focus_data_clips_to_the_box(tmp_path, monkeypatch):
     focus = (48.860, 48.872, 2.338, 2.356)
     snaps, events, rates = ui._load_focus_data("paris", focus)
     assert set(snaps["station_id"]) == {"inside"}
+
+
+from datetime import date, datetime, timedelta, timezone
+
+NOW = datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def _status(running, age_seconds=None, polls=90):
+    last = None if age_seconds is None else NOW - timedelta(seconds=age_seconds)
+    return {"running": running, "pid": 1 if running else None, "last_poll": last,
+            "since": date(2026, 10, 1) if last else None,
+            "latest_day": date(2026, 10, 1) if last else None,
+            "polls_latest_day": polls if last else 0}
+
+
+def test_a_running_collector_reports_how_fresh_the_last_poll_is():
+    state, headline, detail = ui.describe_collection(_status(True, 40), NOW)
+    assert state == "on"
+    assert "40 s ago" in headline
+    assert "90 polls" in detail
+
+
+def test_a_running_collector_that_stopped_writing_is_flagged_as_stalled():
+    """Alive but silent (the feed is down, the disk is full): say so rather
+    than show a reassuring 'collecting'."""
+    state, headline, _ = ui.describe_collection(_status(True, 12 * 60), NOW)
+    assert state == "stalled"
+    assert "12 min" in headline
+
+
+def test_a_stopped_collector_says_when_it_last_polled():
+    state, headline, _ = ui.describe_collection(_status(False, 3 * 3600), NOW)
+    assert state == "off"
+    assert "3 h ago" in headline
+
+
+def test_a_stopped_collector_with_no_data_says_so():
+    state, headline, detail = ui.describe_collection(_status(False), NOW)
+    assert state == "off"
+    assert "nothing collected" in headline.lower()
+    assert detail == ""
+
+
+def test_a_just_started_collector_is_waiting_for_its_first_poll():
+    state, headline, _ = ui.describe_collection(_status(True), NOW)
+    assert state == "on"
+    assert "first poll" in headline

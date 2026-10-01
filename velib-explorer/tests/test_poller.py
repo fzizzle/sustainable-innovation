@@ -151,3 +151,95 @@ def test_poll_once_survives_one_city_failing(tmp_path, monkeypatch):
     counts = poller.poll_once(now=datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc))
     assert counts["paris"] == 2
     assert counts["lyon"] == 0
+
+
+# --------------------------------------------------------------------------- #
+# Collector control: start / stop / status of the detached polling process.
+# --------------------------------------------------------------------------- #
+
+import os
+import subprocess
+import sys
+
+# A stand-in for the real loop. The trailing comment puts poller.PROCESS_MARKER
+# on its command line, which is how running_pid() recognises the collector.
+DUMMY = [sys.executable, "-c", "import time; time.sleep(60)  # velib.poller"]
+
+
+@pytest.fixture
+def control(tmp_path, monkeypatch):
+    monkeypatch.setattr(poller, "PID_FILE", tmp_path / "poller.pid")
+    monkeypatch.setattr(poller, "LOG_FILE", tmp_path / "poller.log")
+    monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path / "snapshots")
+    yield tmp_path
+    poller.stop(timeout=5)
+
+
+def test_nothing_is_running_without_a_pid_file(control):
+    assert poller.running_pid() is None
+
+
+def test_start_launches_a_collector_detached_from_this_session(control):
+    pid = poller.start(command=DUMMY)
+    assert poller.running_pid() == pid
+    assert int(poller.PID_FILE.read_text()) == pid
+    # Its own session: closing the terminal (or Streamlit) that started it
+    # cannot take it down.
+    assert os.getsid(pid) != os.getsid(0)
+
+
+def test_start_twice_keeps_a_single_collector(control):
+    first = poller.start(command=DUMMY)
+    assert poller.start(command=DUMMY) == first
+
+
+def test_stop_ends_the_collector_and_clears_the_pid_file(control):
+    pid = poller.start(command=DUMMY)
+    assert poller.stop(timeout=5) is True
+    assert poller.running_pid() is None
+    assert not poller.PID_FILE.exists()
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_stop_when_nothing_is_running_is_a_no_op(control):
+    assert poller.stop(timeout=5) is False
+
+
+def test_a_pid_file_left_by_a_dead_process_is_not_running(control):
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    poller.PID_FILE.write_text(str(dead.pid))
+    assert poller.running_pid() is None
+
+
+def test_a_recycled_pid_is_not_mistaken_for_the_collector(control):
+    """The pid file names a live process that is not the poller (the OS reused
+    the number). stop() must not kill it."""
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        poller.PID_FILE.write_text(str(other.pid))
+        assert poller.running_pid() is None
+        assert poller.stop(timeout=5) is False
+        assert other.poll() is None
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_collection_status_with_nothing_collected(control):
+    status = poller.collection_status()
+    assert status["running"] is False
+    assert status["last_poll"] is None
+    assert status["polls_latest_day"] == 0
+
+
+def test_collection_status_counts_polls_on_the_latest_day(control):
+    poller.append_snapshot(frame("2026-09-28T23:58:00Z"))
+    poller.append_snapshot(frame("2026-09-29T10:00:00Z"))
+    poller.append_snapshot(frame("2026-09-29T10:01:00Z"))
+    status = poller.collection_status()
+    assert status["since"] == date(2026, 9, 28)
+    assert status["latest_day"] == date(2026, 9, 29)
+    assert status["polls_latest_day"] == 2
+    assert status["last_poll"].tzinfo is not None

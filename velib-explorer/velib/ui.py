@@ -1,5 +1,7 @@
 """Shared Streamlit helpers. No analysis logic lives here."""
 
+from datetime import datetime, timezone
+
 import pandas as pd
 import streamlit as st
 
@@ -139,9 +141,10 @@ def show_caveats(sources):
 
 
 @st.cache_data(show_spinner=False)
-def load_snapshot_data(city):
+def load_snapshot_data(city, freshness=None):
     """Snapshots, inferred events and demand rates for one city. Cached together
-    because the three are always wanted at once and the middle two are derived."""
+    because the three are always wanted at once and the middle two are derived.
+    `freshness` (snapshot_mtime) is only a cache key, so a new poll reloads."""
     from velib import demand, poller, rentals
     snapshots = poller.load_snapshots(city)
     if snapshots.empty:
@@ -199,6 +202,81 @@ def load_focus_data(city, focus, freshness):
     """Cached wrapper. `freshness` (snapshot_mtime) is part of the cache key, so
     a new poll reloads; it is otherwise unused inside."""
     return _load_focus_data(city, focus)
+
+
+# --------------------------------------------------------------------------- #
+# Collector status. The collector is a separate background process (see
+# velib.poller); the app only reports on it and switches it on and off.
+# --------------------------------------------------------------------------- #
+
+PANEL_REFRESH_SECONDS = 15
+# Alive but no successful poll for this long means something is wrong (feed
+# down, disk full) even though the process is still there.
+STALLED_AFTER_SECONDS = 300
+
+
+def _ago(seconds):
+    seconds = max(0, int(seconds))
+    if seconds < 90:
+        return f"{seconds} s ago"
+    if seconds < 90 * 60:
+        return f"{round(seconds / 60)} min ago"
+    if seconds < 36 * 3600:
+        return f"{round(seconds / 3600)} h ago"
+    return f"{round(seconds / 86400)} days ago"
+
+
+def describe_collection(status, now):
+    """(state, headline, detail) for a poller.collection_status() dict.
+
+    state is "on", "stalled" or "off"."""
+    last = status["last_poll"]
+    age = None if last is None else (now - last).total_seconds()
+    if status["running"]:
+        if last is None:
+            state, headline = "on", "Collecting · waiting for the first poll"
+        elif age > STALLED_AFTER_SECONDS:
+            state, headline = "stalled", f"Running, but the last poll was {_ago(age)}"
+        else:
+            state, headline = "on", f"Collecting · last poll {_ago(age)}"
+    elif last is None:
+        state, headline = "off", "Stopped · nothing collected yet"
+    else:
+        state, headline = "off", f"Stopped · last poll {_ago(age)}"
+    detail = ""
+    if last is not None:
+        detail = (f"{status['polls_latest_day']:,} polls on "
+                  f"{status['latest_day']:%d %b} (UTC) · on disk since "
+                  f"{status['since']:%d %b}")
+    return state, headline, detail
+
+
+@st.fragment(run_every=PANEL_REFRESH_SECONDS)
+def _collection_panel():
+    from velib import poller
+    status = poller.collection_status()
+    state, headline, detail = describe_collection(status, datetime.now(timezone.utc))
+    st.markdown(
+        f'<div class="vcollect vcollect-{state}"><span>Data collection</span>'
+        f'<b>{headline}</b><small>{detail}</small></div>',
+        unsafe_allow_html=True)
+    if status["running"]:
+        st.button("Stop collecting", key="collector_stop", on_click=poller.stop,
+                  width="stretch",
+                  help="Ends the background collector. Data already collected "
+                       "stays on disk.")
+    else:
+        st.button("Start collecting", key="collector_start", on_click=poller.start,
+                  width="stretch",
+                  help="Starts a background collector that keeps polling after "
+                       "you refresh, close this tab or restart the app — until "
+                       "you stop it here or with `python3 -m velib.poller stop`.")
+
+
+def collection_panel():
+    """Sidebar status and on/off switch for the background collector."""
+    with st.sidebar:
+        _collection_panel()
 
 
 # --------------------------------------------------------------------------- #
@@ -285,6 +363,19 @@ h3 { font-size:1.18rem; color:var(--paper); }
 .vbrand b { color:var(--mint); }
 .vbrand span { display:block; font-family:var(--mono); font-weight:400; font-size:.62rem;
   letter-spacing:.3em; text-transform:uppercase; color:var(--muted); margin-top:.45rem; }
+
+/* Collector status panel. */
+.vcollect { border:1px solid var(--line); border-left:3px solid var(--muted); border-radius:10px;
+  background:var(--ink); padding:.6rem .75rem .65rem; margin:0 0 .5rem; }
+.vcollect span, .vcollect small { display:block; font-family:var(--mono); color:var(--muted); }
+.vcollect span { font-size:.62rem; letter-spacing:.2em; text-transform:uppercase; }
+.vcollect b { display:block; font-family:var(--sans); font-weight:500; font-size:.9rem;
+  color:var(--paper); margin:.3rem 0 .2rem; line-height:1.3; }
+.vcollect small { font-size:.68rem; line-height:1.45; }
+.vcollect-on { border-left-color:var(--mint); }
+.vcollect-on b { color:var(--mint); }
+.vcollect-stalled { border-left-color:var(--amber); }
+.vcollect-stalled b { color:var(--amber); }
 
 /* Masthead. */
 .vmast { margin:.1rem 0 1.5rem; animation: vrise .5s ease both; }

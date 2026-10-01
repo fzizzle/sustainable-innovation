@@ -84,8 +84,27 @@ observations as the dataset has snapshots.
 
 Ranks stations for mechanics' morning rounds from public GBFS data alone.
 
-    ./run_poller.sh &          # collect Paris + Lyon every 2 min
-    streamlit run app.py       # "Broken bikes" page
+    ./run_poller.sh            # start collecting Paris + Lyon every 60 s
+    streamlit run app.py       # "Broken bikes" and "Live map" pages
+
+### Collecting data
+
+The collector is a background process of its own, separate from the app. Once
+started it keeps polling until you stop it: refreshing the browser, restarting
+Streamlit or closing the terminal does not touch it, and everything it has
+collected stays in `data/snapshots/<city>/<date>.parquet`.
+
+    ./run_poller.sh start      # or: python3 -m velib.poller start
+    ./run_poller.sh status
+    ./run_poller.sh stop
+
+The **Broken bikes** and **Live map** pages show the same thing in the sidebar —
+whether it is collecting, how long ago the last successful poll was, how many
+polls today holds — with a Start/Stop button that drives the same collector. A
+collector that is alive but has written nothing for 5 minutes is shown as
+stalled; check `poller.log`. There is only ever one collector: `start` is a
+no-op if one is already running. It does **not** survive a reboot — start it
+again afterwards. `python3 -m velib.poller run` polls in the foreground instead.
 
 Two signals: the dock gap (`capacity − bikes − free docks`) and a Kaspi staleness
 score (`1 − exp(−μ·t)`, μ estimated per station-hour from observed rentals).
@@ -107,6 +126,9 @@ likelihood `w·gap_score + (1−w)·staleness` (a **relative suspicion index in
 size is the estimated broken count `max(dock gap, 0)`. A scrubber replays the
 collected history; the page auto-refreshes every 60 s, which is as fresh as the
 once-a-minute GBFS feed gets. The focus box is `config.LIVE_FOCUS`.
+
+The sidebar controls and the scrubber position are kept in the URL, so a browser
+refresh or a shared link reopens the same view rather than the defaults.
 
 **The baseline is high.** About 40-45% of Lyon stations have a disabled vehicle at
 any moment, so random precision@20 is already ~0.40-0.45. Read the lift over

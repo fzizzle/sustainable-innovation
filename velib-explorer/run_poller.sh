@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# Polls Paris and Lyon every 60s into data/snapshots/<city>/<date>.parquet.
-# 60s is as fast as is useful: the GBFS feed refreshes about once a minute and
-# the snapshot timestamp is minute-truncated, so sub-minute polls just dedupe.
-# Stop with:  kill $(cat poller.pid)
+# Background collector for Paris and Lyon -> data/snapshots/<city>/<date>.parquet.
+#
+#   ./run_poller.sh           start it (same as: ./run_poller.sh start)
+#   ./run_poller.sh status
+#   ./run_poller.sh stop
+#
+# It runs detached, so no trailing & is needed and closing this terminal,
+# refreshing the browser or restarting Streamlit does not stop it. It polls
+# every 60s: the GBFS feed refreshes about once a minute, so faster is wasted.
 cd "$(dirname "$0")"
-echo $$ > poller.pid
-exec python3 -m velib.poller --interval 60 >> poller.log 2>&1
+PYTHON=python3
+[ -x .venv/bin/python ] && PYTHON=.venv/bin/python
+exec "$PYTHON" -m velib.poller "${1:-start}" "${@:2}"
