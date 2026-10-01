@@ -79,9 +79,9 @@ for source in sources:
 
     fig = go.Figure()
     fig.add_scatter(x=daily["ts"], y=daily["empty_pct"], name="Empty", mode="lines",
-                    line=dict(color=ui.METRIC_COLORS["empty_pct"]))
+                    line=dict(color=ui.metric_colors()["empty_pct"]))
     fig.add_scatter(x=daily["ts"], y=daily["full_pct"], name="Full", mode="lines",
-                    line=dict(color=ui.METRIC_COLORS["full_pct"]))
+                    line=dict(color=ui.metric_colors()["full_pct"]))
     fig.update_layout(title=ui.SOURCE_LABELS[source], height=280,
                       yaxis_title="% of the time", hovermode="x unified",
                       margin=dict(t=40, b=20))

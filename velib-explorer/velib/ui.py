@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from velib import config
+from velib import config, history, themes
 
 SOURCE_LABELS = {
     "archive2021": "2020-21 archive (lovasoa)",
@@ -281,51 +281,45 @@ def collection_panel():
 
 
 # --------------------------------------------------------------------------- #
-# Look and feel — the "Nocturne field-monitor" theme.
+# Look and feel.
 #
-# A dark ink-green control room: humanist serif headlines (Fraunces) against
-# instrument-grade monospace numerals (IBM Plex Mono), with one semantic signal
-# carried everywhere — mint = healthy/available/live, amber = caution, red =
-# fault/suspect (the hot end of the broken-bike map). apply_theme() injects the
-# CSS and a matching Plotly template; masthead() renders the one consistent page
-# header. Every colour a page needs is named here, so no page hard-codes a hex.
+# The looks themselves live in velib.themes: each names its colours by the job
+# they do (ok / caution / fault / note ...), never by hue. Everything here reads
+# the active theme, so no page hard-codes a colour and every page is correct in
+# every theme. apply_theme() injects the CSS, a matching Plotly template and the
+# sidebar picker; masthead() renders the one consistent page header.
 # --------------------------------------------------------------------------- #
 
-MINT, MINT_DIM = "#40E0A0", "#2B9E73"
-AMBER, RED = "#E7B53F", "#F2614F"
-SKY, SAGE = "#6FB4FF", "#93A09A"
-PAPER = "#EAEDE8"
+def theme():
+    """The active theme: whichever was last picked in the sidebar."""
+    return themes.load_choice(config.THEME_FILE)
 
-# Datasets fade with age: the lockdown archive is sage, Dec 2025 sky, live mint.
-SOURCE_COLORS = {"archive2021": SAGE, "kaggle2025": SKY, "live": MINT}
 
-# Both failure modes are faults, so neither gets mint. Empty = amber (no bike),
-# full = sky (no dock), either = red.
-METRIC_COLORS = {"empty_pct": AMBER, "full_pct": SKY, "bad_pct": RED}
-
-# The one heat ramp: healthy mint -> caution amber -> fault red. Maps, Plotly
-# continuous scales and the legend bar all read from these three stops.
-HEAT_STOPS = (MINT_DIM, AMBER, RED)
-HEAT_SCALE = [[0.0, HEAT_STOPS[0]], [0.5, HEAT_STOPS[1]], [1.0, HEAT_STOPS[2]]]
+def metric_colors():
+    """Chart colours keyed by metric column: empty_pct, full_pct, bad_pct."""
+    return themes.metric_colors(theme())
 
 
 def source_color_map():
     """Plotly color_discrete_map keyed by the dataset labels the charts show."""
-    return {SOURCE_LABELS[s]: colour for s, colour in SOURCE_COLORS.items()}
+    return {SOURCE_LABELS[source]: colour
+            for source, colour in themes.source_colors(theme()).items()}
 
 
-def _hex_rgb(colour):
-    return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+def heat_scale():
+    """The heat ramp as a Plotly continuous colour scale."""
+    low, mid, high = themes.heat_stops(theme())
+    return [[0.0, low], [0.5, mid], [1.0, high]]
 
 
 def heat_columns(share):
-    """r/g/b integer columns for a 0..1 share, on the mint -> amber -> red ramp.
+    """r/g/b integer columns for a 0..1 share, on the active theme's heat ramp.
 
     Out-of-range shares clamp and missing ones read as 0, so a station with no
     score is drawn healthy rather than crashing the map layer.
     """
     clean = pd.to_numeric(share, errors="coerce").fillna(0.0).clip(0.0, 1.0)
-    stops = [_hex_rgb(colour) for colour in HEAT_STOPS]
+    stops = [themes.rgb(colour) for colour in themes.heat_stops(theme())]
     return pd.DataFrame(
         {channel: np.interp(clean, [0.0, 0.5, 1.0], [stop[i] for stop in stops])
          .round().astype(int)
@@ -333,9 +327,14 @@ def heat_columns(share):
         index=clean.index)
 
 
+def rgba(colour, alpha):
+    """[r, g, b, a] for a map layer, from a theme colour and a 0-255 alpha."""
+    return [*themes.rgb(colour), alpha]
+
+
 def heat_legend_html(low, high, title=""):
     """The legend bar for the heat ramp: a gradient strip over three mono labels."""
-    gradient = ", ".join(HEAT_STOPS)
+    gradient = ", ".join(themes.heat_stops(theme()))
     return (
         '<div class="vlegend">'
         f'<div class="vlegend-bar" style="background:linear-gradient(90deg, {gradient})"></div>'
@@ -359,78 +358,109 @@ def heat_legend(low, high, title=""):
 UNACCOUNTED_LABEL = "unaccounted"
 UNACCOUNTED_NOTE = "broken or not reporting"
 
-LIVE_TOOLTIP_STYLE = {
-    "backgroundColor": "#141C1A", "color": "#EAEDE8", "border": "1px solid #28332F",
-    "borderRadius": "10px", "padding": "11px 13px 12px",
-    "fontFamily": "'IBM Plex Sans', system-ui, sans-serif", "fontSize": "12.5px",
-    "lineHeight": "1.5", "boxShadow": "0 8px 24px rgba(0,0,0,.45)",
-}
-
-_TIP_MONO = "font-family:'IBM Plex Mono',monospace"
-_TIP_SECTION = (f'<div style="{_TIP_MONO};font-size:9.5px;letter-spacing:.16em;'
-                f'text-transform:uppercase;color:{SAGE};border-top:1px solid #28332F;'
-                'margin-top:9px;padding-top:8px;margin-bottom:3px">%s</div>')
-_TIP_NUM = (f'<td style="{_TIP_MONO};text-align:right;padding-right:9px;'
-            'font-variant-numeric:tabular-nums;color:%s">%s</td>')
-_TIP_LABEL = f'<td style="color:{SAGE};padding-right:14px">%s</td>'
-_TIP_TEXT = f'<td style="color:{PAPER}">%s</td>'
-_TIP_TABLE = '<table style="border-collapse:collapse">%s</table>'
-
-# Streamlit inserts this template as HTML but HTML-escapes every {value} it
-# substitutes into it, so all markup must live here and each placeholder must
-# be a plain-text column (see live_tooltip_fields). Sections that only some
-# stations have are switched with a display:{...} value, not by omitting HTML.
-LIVE_TOOLTIP_TEMPLATE = "".join([
-    '<div style="font-weight:600;font-size:13.5px">{station_name}</div>',
-    f'<div style="{_TIP_MONO};font-size:10.5px;letter-spacing:.08em;'
-    'text-transform:uppercase;color:{tip_color}">{tip_status}</div>',
-    _TIP_SECTION % "{capacity} docks",
-    _TIP_TABLE % "".join([
-        "<tr>", _TIP_NUM % (PAPER, "{bikes}"), _TIP_TEXT % "bikes available", "</tr>",
-        "<tr>", _TIP_NUM % (PAPER, "{tip_free}"), _TIP_TEXT % "free docks", "</tr>",
-        "<tr>", _TIP_NUM % ("{tip_gap_color}", "{tip_unaccounted}"),
-        _TIP_TEXT % (f'{UNACCOUNTED_LABEL} <span style="color:{SAGE}">'
-                     f'— {UNACCOUNTED_NOTE}</span>'), "</tr>",
-    ]),
-    f'<div style="display:{{tip_over_display}};color:{SAGE};font-size:11px">'
-    'The feed reports more than its capacity here.</div>',
-    '<div style="display:{tip_signals_display}">',
-    _TIP_SECTION % "Signals",
-    _TIP_TABLE % "".join([
-        "<tr>", _TIP_LABEL % "Gap held for", _TIP_TEXT % "{tip_held}", "</tr>",
-        "<tr>", _TIP_LABEL % "Last rental", _TIP_TEXT % "{tip_idle}", "</tr>",
-        "<tr>", _TIP_LABEL % "Since then", _TIP_TEXT % "{tip_since}", "</tr>",
-    ]),
-    '</div>',
-])
-
 LIVE_TOOLTIP_FIELDS = (
     "tip_status", "tip_color", "tip_free", "tip_unaccounted", "tip_gap_color",
-    "tip_over_display", "tip_signals_display", "tip_held", "tip_idle", "tip_since")
+    "tip_over_display", "tip_today", "tip_today_note", "tip_signals_display",
+    "tip_held", "tip_idle", "tip_since")
+
+
+def live_tooltip_style():
+    """The card's own box, in the active theme. deck.gl draws the tooltip
+    outside the page's stylesheet, so it cannot use the CSS tokens."""
+    active = theme()
+    return {
+        "backgroundColor": active.surface, "color": active.text,
+        "border": f"1px solid {active.line}", "borderRadius": active.radius,
+        "padding": "11px 13px 12px",
+        "fontFamily": themes.font_stack(active.body), "fontSize": "12.5px",
+        "lineHeight": "1.5", "boxShadow": "0 8px 24px rgba(0,0,0,.45)",
+    }
+
+
+def live_tooltip_template():
+    """The card's markup, in the active theme.
+
+    Streamlit inserts this template as HTML but HTML-escapes every {value} it
+    substitutes into it, so all markup must live here and each placeholder must
+    be a plain-text column (see live_tooltip_fields). Sections that only some
+    stations have are switched with a display:{...} value, not by omitting HTML.
+    """
+    active = theme()
+    mono = f"font-family:{themes.font_stack(active.mono)}"
+    section = (f'<div style="{mono};font-size:9.5px;letter-spacing:.16em;'
+               f'text-transform:uppercase;color:{active.muted};'
+               f'border-top:1px solid {active.line};'
+               'margin-top:9px;padding-top:8px;margin-bottom:3px">%s</div>')
+    num = (f'<td style="{mono};text-align:right;padding-right:9px;'
+           'font-variant-numeric:tabular-nums;color:%s">%s</td>')
+    label = f'<td style="color:{active.muted};padding-right:14px">%s</td>'
+    text = f'<td style="color:{active.text}">%s</td>'
+    table = '<table style="border-collapse:collapse">%s</table>'
+    return "".join([
+        '<div style="font-weight:600;font-size:13.5px">{station_name}</div>',
+        f'<div style="{mono};font-size:10.5px;letter-spacing:.08em;'
+        'text-transform:uppercase;color:{tip_color}">{tip_status}</div>',
+        section % "{capacity} docks",
+        table % "".join([
+            "<tr>", num % (active.text, "{bikes}"), text % "bikes available", "</tr>",
+            "<tr>", num % (active.text, "{tip_free}"), text % "free docks", "</tr>",
+            "<tr>", num % ("{tip_gap_color}", "{tip_unaccounted}"),
+            text % (f'{UNACCOUNTED_LABEL} <span style="color:{active.muted}">'
+                    f'— {UNACCOUNTED_NOTE}</span>'), "</tr>",
+        ]),
+        f'<div style="display:{{tip_over_display}};color:{active.muted};font-size:11px">'
+        'The feed reports more than its capacity here.</div>',
+        section % "Rentals",
+        table % "".join([
+            "<tr>", num % (active.text, "{tip_today}"),
+            text % (f'rentals seen <span style="color:{active.muted}">'
+                    '— {tip_today_note}</span>'), "</tr>",
+        ]),
+        '<div style="display:{tip_signals_display}">',
+        section % "Signals",
+        table % "".join([
+            "<tr>", label % "Gap held for", text % "{tip_held}", "</tr>",
+            "<tr>", label % "Last rental", text % "{tip_idle}", "</tr>",
+            "<tr>", label % "Since then", text % "{tip_since}", "</tr>",
+        ]),
+        '</div>',
+    ])
 
 
 def live_tooltip_fields(row):
-    """The plain-text values LIVE_TOOLTIP_TEMPLATE needs for one live-map
-    station (a certainty_frame row plus the page's is_flagged / pct / idle_min).
+    """The plain-text values live_tooltip_template() needs for one live-map
+    station (a certainty_frame row plus the page's is_flagged / pct / idle_min,
+    and rentals.rentals_on_day's day_rentals / day_since where it has them).
     Returned as a Series so DataFrame.apply expands it into columns."""
+    active = theme()
     flags = row["flags"] or ""
     out_of_service = "not_renting" in flags
     if out_of_service:
-        status, color = "Out of service · not renting", SAGE
+        status, color = "Out of service · not renting", active.muted
     elif row["is_flagged"]:
-        status, color = f"Flagged · suspicion {row['pct']}%", RED
+        status, color = f"Flagged · suspicion {row['pct']}%", active.fault
     else:
-        status, color = f"Below the bar · suspicion {row['pct']}%", SAGE
+        status, color = f"Below the bar · suspicion {row['pct']}%", active.muted
     unaccounted = int(row["broken_estimate"])
     gap = row["gap"]
     free = "–" if pd.isna(gap) else str(int(row["capacity"]) - int(row["bikes"]) - int(gap))
+    # The day's total always comes with its window: the collector may only have
+    # been running since noon, and "0" for a station nobody watched would be a lie.
+    since = row.get("day_since")
+    if since is None or pd.isna(since):
+        today, today_note = "–", "no usable polls yet today"
+    else:
+        today = str(int(row["day_rentals"]))
+        today_note = f"since {pd.Timestamp(since):%H:%M} UTC"
     return pd.Series({
         "tip_status": status,
         "tip_color": color,
         "tip_free": free,
         "tip_unaccounted": str(unaccounted),
-        "tip_gap_color": AMBER if unaccounted else PAPER,
+        "tip_gap_color": active.caution if unaccounted else active.text,
         "tip_over_display": "block" if "negative_gap" in flags else "none",
+        "tip_today": today,
+        "tip_today_note": today_note,
         "tip_signals_display": "none" if out_of_service else "block",
         "tip_held": f"{int(row['persistence'])} polls",
         "tip_idle": f"{row['idle_min']} min ago",
@@ -447,21 +477,105 @@ def live_tooltip_html(row):
     from html import escape
     values = {**dict(row), **live_tooltip_fields(row)}
     return re.sub(r"{(.*?)}", lambda m: escape(str(values[m.group(1)])),
-                  LIVE_TOOLTIP_TEMPLATE)
+                  live_tooltip_template())
 
 
-# Table bars follow the same code as the charts; anything else that measures a
-# fault (a score, a suspicion, a chronic-failure share) is red.
-_RATE_COLORS = {"Empty %": AMBER, "Full %": SKY}
+# --------------------------------------------------------------------------- #
+# Station day. The panel under the live map for the station that was clicked:
+# who it is, where its docks are now, and where they were through the day.
+# --------------------------------------------------------------------------- #
+
+def _tint(colour, alpha):
+    """A theme colour as a translucent CSS colour, for chart fills."""
+    r, g, b = themes.rgb(colour)
+    return f"rgba({r},{g},{b},{alpha})"
 
 
-def bar_column(label, ceiling, fmt="%.1f%%", color=RED, width=None):
-    """A table column drawn as a bar from 0 to `ceiling`."""
+def station_day_header_html(name, status, status_colour, window, stats):
+    """The panel's header: the station, its status line, the window the history
+    covers, and a row of (label, value) figures. Every value is escaped."""
+    from html import escape
+    cells = "".join(f"<div><b>{escape(str(value))}</b><span>{escape(label)}</span></div>"
+                    for label, value in stats)
+    return (
+        '<div class="vday">'
+        f'<div class="vday-name">{escape(name)}</div>'
+        f'<div class="vday-status"><span style="color:{status_colour}">'
+        f'{escape(status)}</span> · {escape(window)}</div>'
+        f'<div class="vstats">{cells}</div></div>')
+
+
+def station_day_figure(slots, moves, bucket_minutes=10):
+    """One station's day as two aligned charts (history.slot_history and
+    history.activity). Above, one row per dock slot, coloured by what the slot
+    held at each poll. Below, rentals up and returns down per bucket."""
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+    active = theme()
+    clear = "rgba(0,0,0,0)"
+    states = ((history.SLOT_NONE, "no dock", clear),
+              (history.SLOT_MECHANICAL, "Mechanical bike", _tint(active.ok, 0.85)),
+              (history.SLOT_EBIKE, "Electric bike", _tint(active.note, 0.85)),
+              (history.SLOT_UNACCOUNTED, UNACCOUNTED_LABEL.capitalize(),
+               _tint(active.caution, 0.9)),
+              (history.SLOT_FREE, "Free", _tint(active.muted, 0.14)))
+    names = {code: name for code, name, _ in states}
+    # A stepped colour scale: state k owns the band k/5 .. (k+1)/5, and with the
+    # z range set half a step wide of the codes each code lands mid-band.
+    scale = [[edge / len(states), colour] for code, _, colour in states
+             for edge in (code, code + 1)]
+
+    strip = min(max(9 * len(slots), 150), 640)
+    bars = 110
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                        row_heights=[strip, bars], vertical_spacing=0.06)
+    # Each cell runs from its own poll to the next, so the x values are edges:
+    # one more than there are columns.
+    edges = [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)]
+    fig.add_trace(go.Heatmap(
+        x=edges, y=list(slots.index), z=slots.to_numpy(),
+        text=slots.map(names.get).to_numpy(),
+        zmin=-0.5, zmax=len(states) - 0.5, colorscale=scale, showscale=False,
+        ygap=1, hoverongaps=False,
+        hovertemplate="%{x|%H:%M} · slot %{y} · %{text}<extra></extra>"),
+        row=1, col=1)
+    for code, name, colour in states[1:]:          # legend swatches only
+        fig.add_trace(go.Scatter(
+            x=[None], y=[None], mode="markers", name=name,
+            marker=dict(symbol="square", size=11, color=colour,
+                        line=dict(width=1, color=active.line))), row=1, col=1)
+    middle = moves["bucket"] + pd.Timedelta(minutes=bucket_minutes) / 2
+    width = bucket_minutes * 60_000 * 0.8          # bar width is in milliseconds
+    fig.add_trace(go.Bar(
+        x=middle, y=moves["rentals"], name="Rentals", width=width,
+        marker_color=active.accent,
+        hovertemplate="%{y} rentals<extra></extra>"), row=2, col=1)
+    fig.add_trace(go.Bar(
+        x=middle, y=-moves["returns"], name="Returns", width=width,
+        marker_color=active.past, customdata=moves["returns"],
+        hovertemplate="%{customdata} returns<extra></extra>"), row=2, col=1)
+    fig.update_layout(height=strip + bars + 110, barmode="relative",
+                      hovermode="closest",
+                      legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom",
+                                  traceorder="normal"),
+                      margin=dict(t=40, r=12, b=34, l=54))
+    grid = dict(gridcolor=active.line, zerolinecolor=active.line,
+                linecolor=active.line)
+    fig.update_xaxes(**grid)
+    fig.update_yaxes(title_text="dock slot", showgrid=False, row=1, col=1,
+                     linecolor=active.line)
+    fig.update_yaxes(title_text=f"per {bucket_minutes} min", row=2, col=1, **grid)
+    return fig
+
+
+def bar_column(label, ceiling, fmt="%.1f%%", color=None, width=None):
+    """A table column drawn as a bar from 0 to `ceiling`. The bar is the fault
+    colour unless told otherwise: most things worth a bar measure a failure."""
     if not ceiling > 0:
         ceiling = 1.0
     return st.column_config.ProgressColumn(
-        label, format=fmt, min_value=0, max_value=float(ceiling), color=color,
-        width=width)
+        label, format=fmt, min_value=0, max_value=float(ceiling),
+        color=color or theme().fault, width=width)
 
 
 def rate_columns(frame, names=("Empty %", "Full %"), fmt="%.2f%%"):
@@ -469,10 +583,13 @@ def rate_columns(frame, names=("Empty %", "Full %"), fmt="%.2f%%"):
 
     Scaled to the largest value on show rather than 100: failure rates sit in
     the single digits, and against a 0-100 axis every bar is a sliver. Shared
-    across the columns so a bar is the same share of the time in each.
+    across the columns so a bar is the same share of the time in each. Empty and
+    full take the same colours as on the charts.
     """
+    active = theme()
+    colours = {"Empty %": active.caution, "Full %": active.note}
     worst = frame[list(names)].max().max()
-    return {name: bar_column(name, worst, fmt, _RATE_COLORS.get(name, RED))
+    return {name: bar_column(name, worst, fmt, colours.get(name))
             for name in names}
 
 
@@ -490,182 +607,11 @@ def index_card(number, page, label, blurb):
         st.caption(blurb)
 
 
-_THEME_CSS = """
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
-
-:root {
-  --ink:    #0E1413;
-  --ink-2:  #141C1A;
-  --ink-3:  #1C2623;
-  --line:   #28332F;
-  --paper:  #EAEDE8;
-  --muted:  #93A09A;
-  --mint:   #40E0A0;
-  --mint-dim:#2B9E73;
-  --amber:  #E7B53F;
-  --red:    #F2614F;
-  --sky:    #6FB4FF;
-  --sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
-  --serif: 'Fraunces', Georgia, serif;
-  --mono: 'IBM Plex Mono', ui-monospace, monospace;
-}
-
-/* Atmosphere: ink base + two faint mint glows + a fine grain overlay. */
-.stApp {
-  background:
-    radial-gradient(1100px 620px at 12% -8%, rgba(64,224,160,0.07), transparent 60%),
-    radial-gradient(900px 600px at 108% 8%, rgba(64,224,160,0.05), transparent 55%),
-    var(--ink);
-}
-.stApp::before {
-  content:""; position:fixed; inset:0; z-index:0; pointer-events:none; opacity:0.035;
-  mix-blend-mode:overlay;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMarkdownContainer"] p,
-[data-testid="stMarkdownContainer"] li { font-family: var(--sans); color: var(--paper); }
-[data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li { line-height: 1.6; }
-
-h1,h2,h3,h4 { font-family: var(--serif) !important; font-weight:600; letter-spacing:-.01em; color:var(--paper); }
-h2 { font-size:1.5rem; margin-top:.4rem; }
-h3 { font-size:1.18rem; color:var(--paper); }
-
-[data-testid="stMainBlockContainer"], .block-container { padding-top: 2.4rem; }
-[data-testid="stHeader"] { background: transparent; }
-
-/* Numbers read as instruments: paper-white mono on an ink card, mint only on
-   the edge, so a row of four stays calm and the colour stays meaningful. */
-[data-testid="stMetric"] {
-  background: var(--ink-2); border:1px solid var(--line); border-radius:12px;
-  padding: .85rem 1rem .9rem; position:relative; overflow:hidden;
-  animation: vrise .55s ease both;
-}
-[data-testid="stMetric"]::before {
-  content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--mint-dim); opacity:.8;
-}
-[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p {
-  font-family: var(--mono) !important; font-size:.68rem !important; letter-spacing:.16em;
-  text-transform:uppercase; color:var(--muted) !important;
-}
-[data-testid="stMetricValue"], [data-testid="stMetricValue"] p {
-  font-family: var(--mono) !important; font-weight:600; color:var(--paper);
-  font-size:1.9rem; font-variant-numeric: tabular-nums; letter-spacing:-.02em;
-}
-[data-testid="stMetricDelta"], [data-testid="stMetricDelta"] * {
-  font-family: var(--mono) !important; font-size:.76rem !important; color:var(--muted) !important;
-}
-
-/* Sidebar. The wordmark is drawn in the sidebar header, above the page nav. */
-[data-testid="stSidebar"] { background: var(--ink-2); border-right:1px solid var(--line); }
-[data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
-[data-testid="stSidebarHeader"] { justify-content:flex-start; align-items:baseline; }
-[data-testid="stSidebarHeader"]::before, [data-testid="stSidebarHeader"]::after {
-  font-family:var(--serif); font-weight:600; font-size:1.45rem; line-height:1; }
-[data-testid="stSidebarHeader"]::before { content:"Vélib"; order:0; color:var(--paper); }
-[data-testid="stSidebarHeader"]::after { content:"."; order:1; color:var(--mint); }
-[data-testid="stLogoSpacer"] { order:2; flex:1; }
-[data-testid="stSidebarCollapseButton"] { order:3; }
-[data-testid="stNavSectionHeader"], [data-testid="stNavSectionHeader"] * {
-  font-family:var(--mono) !important; font-size:.62rem !important; letter-spacing:.26em;
-  text-transform:uppercase; color:var(--muted) !important; }
-[data-testid="stSidebarNavLink"] { border-radius:8px; transition:background .15s ease; }
-[data-testid="stSidebarNavLink"][aria-current="page"] {
-  background: rgba(64,224,160,.09); box-shadow: inset 2px 0 0 var(--mint); }
-[data-testid="stSidebarNavLink"][aria-current="page"] span { color:var(--paper); }
-
-/* Collector status panel. */
-.vcollect { border:1px solid var(--line); border-left:3px solid var(--muted); border-radius:10px;
-  background:var(--ink); padding:.6rem .75rem .65rem; margin:0 0 .5rem; }
-.vcollect span, .vcollect small { display:block; font-family:var(--mono); color:var(--muted); }
-.vcollect span { font-size:.62rem; letter-spacing:.2em; text-transform:uppercase; }
-.vcollect b { display:block; font-family:var(--sans); font-weight:500; font-size:.9rem;
-  color:var(--paper); margin:.3rem 0 .2rem; line-height:1.3; }
-.vcollect small { font-size:.68rem; line-height:1.45; }
-.vcollect-on { border-left-color:var(--mint); }
-.vcollect-on b { color:var(--mint); }
-.vcollect-stalled { border-left-color:var(--amber); }
-.vcollect-stalled b { color:var(--amber); }
-
-/* Masthead. */
-.vmast { margin:.1rem 0 1.5rem; animation: vrise .5s ease both; }
-.vmast-kicker { display:flex; justify-content:space-between; align-items:center;
-  font-family:var(--mono); font-size:.7rem; letter-spacing:.24em; text-transform:uppercase;
-  color:var(--muted); border-bottom:1px solid var(--line); padding-bottom:.55rem; margin-bottom:.8rem; }
-.vmast-live { color:var(--mint); display:inline-flex; align-items:center; gap:.45rem; }
-.vmast-live::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--mint);
-  box-shadow:0 0 0 0 rgba(64,224,160,.6); animation: vpulse 2s infinite; }
-.vmast-title { font-family:var(--serif); font-weight:600; font-size:clamp(1.95rem,3.4vw,3rem);
-  line-height:1.02; letter-spacing:-.015em; color:var(--paper); margin:0; }
-[data-testid="stMarkdownContainer"] p.vmast-standfirst { font-family:var(--serif); font-style:italic;
-  font-weight:400; color:var(--muted); font-size:1.1rem; line-height:1.45; margin:.55rem 0 0; max-width:64ch; }
-
-/* Heat-ramp legend, and the landing page's index cards. */
-.vlegend { margin:.35rem 0 .9rem; }
-.vlegend-bar { height:10px; border-radius:6px; box-shadow:inset 0 0 0 1px var(--line); }
-.vlegend-ends { display:flex; justify-content:space-between; font-family:var(--mono);
-  font-size:.66rem; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin-top:.35rem; }
-.vcard-num { font-family:var(--mono); font-size:.66rem; letter-spacing:.24em; color:var(--mint-dim); }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"] { padding-left:0; }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"] p {
-  font-family:var(--serif); font-weight:600; font-size:1.2rem; color:var(--paper); }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"]:hover { background:transparent; }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"]:hover p { color:var(--mint); }
-
-/* Rules, links, captions, selection. */
-hr, [data-testid="stDivider"] hr { border-color: var(--line); }
-[data-testid="stMarkdownContainer"] a { color:var(--mint); text-decoration-color:rgba(64,224,160,.4);
-  text-underline-offset:3px; }
-[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
-  color:var(--muted) !important; font-size:.82rem; }
-::selection { background: rgba(64,224,160,.28); }
-
-/* Inputs / expanders / tables / maps — cohesive dark surfaces. */
-[data-testid="stExpander"] { border:1px solid var(--line); border-radius:12px; background:var(--ink-2); }
-[data-testid="stExpander"] summary { font-family:var(--sans); font-weight:500; }
-[data-testid="stExpander"] summary:hover { color:var(--mint); }
-[data-testid="stDataFrame"] { border:1px solid var(--line); border-radius:12px; }
-[data-testid="stDeckGlJsonChart"] { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
-[data-baseweb="select"] > div, [data-testid="stNumberInput"] input, [data-testid="stTextInput"] input {
-  background: var(--ink-2) !important; border-color: var(--line) !important; font-family:var(--mono); }
-
-/* Alerts carry their severity on the edge: sky = note, amber = caution,
-   red = fault, mint = good. The fill is a whisper of the same colour. */
-[data-testid="stAlertContainer"] { border:1px solid var(--line); border-left:3px solid var(--sky);
-  border-radius:10px; background: color-mix(in srgb, var(--sky) 6%, var(--ink-2)) !important; }
-[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
-  border-left-color:var(--amber); background: color-mix(in srgb, var(--amber) 7%, var(--ink-2)) !important; }
-[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
-  border-left-color:var(--red); background: color-mix(in srgb, var(--red) 8%, var(--ink-2)) !important; }
-[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {
-  border-left-color:var(--mint); background: color-mix(in srgb, var(--mint) 6%, var(--ink-2)) !important; }
-[data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] li { color:var(--paper); }
-
-/* Buttons. */
-.stButton > button, [data-testid="stDownloadButton"] > button {
-  font-family:var(--mono); font-size:.78rem; letter-spacing:.06em; text-transform:uppercase;
-  background:var(--ink-2); color:var(--paper); border:1px solid var(--line); border-radius:9px;
-  transition:all .15s ease; }
-.stButton > button:hover, [data-testid="stDownloadButton"] > button:hover {
-  border-color:var(--mint); color:var(--mint); }
-
-/* Scrollbar. */
-::-webkit-scrollbar { width:11px; height:11px; }
-::-webkit-scrollbar-track { background: var(--ink); }
-::-webkit-scrollbar-thumb { background: var(--ink-3); border-radius:6px; border:2px solid var(--ink); }
-::-webkit-scrollbar-thumb:hover { background: var(--line); }
-
-@keyframes vrise { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:none; } }
-@keyframes vpulse { 0%{box-shadow:0 0 0 0 rgba(64,224,160,.55);} 70%{box-shadow:0 0 0 7px rgba(64,224,160,0);} 100%{box-shadow:0 0 0 0 rgba(64,224,160,0);} }
-@media (prefers-reduced-motion: reduce) {
-  [data-testid="stMetric"], .vmast, .vmast-live::before { animation:none; }
-}
-</style>
-"""
-
-def _plotly_template():
+def _plotly_template(active):
     import plotly.graph_objects as go
+    axis = dict(gridcolor=active.line, zerolinecolor=active.line,
+                linecolor=active.line,
+                title=dict(font=dict(size=12, color=active.muted)))
     return go.layout.Template(
         data=dict(
             scatter=[go.Scatter(line=dict(width=2.2), marker=dict(size=6))],
@@ -673,29 +619,65 @@ def _plotly_template():
         layout=dict(
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(family="IBM Plex Sans, sans-serif", color="#C7CEC8", size=13),
-            title=dict(font=dict(family="Fraunces, serif", color="#EAEDE8", size=20), x=0.01),
-            colorway=[SKY, AMBER, MINT, "#C792EA", RED, SAGE],
-            colorscale=dict(sequential=HEAT_SCALE),
+            font=dict(family=themes.font_stack(active.body), color=active.text,
+                      size=13),
+            title=dict(font=dict(family=themes.font_stack(active.display),
+                                 color=active.text, size=20), x=0.01),
+            colorway=[active.note, active.caution, active.ok, active.fault,
+                      active.past],
+            colorscale=dict(sequential=heat_scale()),
             barcornerradius=4,
             legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
-            hoverlabel=dict(font=dict(family="IBM Plex Mono, monospace", size=12),
-                            bgcolor="#141C1A", bordercolor="#28332F"),
-            xaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
-                       title=dict(font=dict(size=12, color="#93A09A"))),
-            yaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
-                       title=dict(font=dict(size=12, color="#93A09A"))),
+            hoverlabel=dict(font=dict(family=themes.font_stack(active.mono),
+                                      size=12, color=active.text),
+                            bgcolor=active.surface, bordercolor=active.line),
+            xaxis=axis, yaxis=axis,
             margin=dict(t=52, r=18, b=46, l=58),
         ))
 
 
+def _sync_native_theme(active):
+    """Point Streamlit's own theme options at the active theme; True if any
+    changed. They reach what CSS cannot — the canvas-drawn tables, the widget
+    colours, the basemap — and Streamlit only reads them at the start of a run,
+    so a change needs one rerun. They are server-wide: this is a single-user
+    local app, and the theme is a setting of the app, not of a browser tab.
+    """
+    from streamlit import config as st_config
+    changed = False
+    for option, value in themes.native(active).items():
+        if st_config.get_option(option) != value:
+            st_config.set_option(option, value)
+            changed = True
+    return changed
+
+
+def _theme_picker(active):
+    keys = list(themes.THEMES)
+
+    def save():
+        themes.save_choice(config.THEME_FILE, st.session_state["theme_choice"])
+
+    with st.sidebar:
+        st.radio("Theme", keys, index=keys.index(active.key), horizontal=True,
+                 format_func=lambda key: themes.THEMES[key].name,
+                 key="theme_choice", on_change=save)
+        st.caption(active.blurb)
+
+
 def apply_theme():
-    """Inject the Nocturne theme: CSS and the Plotly default template. Call once
-    at the top of every page, right after set_page_config."""
+    """Apply the active theme: Streamlit's own options, the CSS, the Plotly
+    default template and the sidebar picker. Call once at the top of every page,
+    right after set_page_config."""
     import plotly.io as pio
-    pio.templates["velib"] = _plotly_template()
-    pio.templates.default = "plotly_dark+velib"
-    st.markdown(_THEME_CSS, unsafe_allow_html=True)
+    active = theme()
+    if _sync_native_theme(active):
+        st.rerun()
+    pio.templates["velib"] = _plotly_template(active)
+    base = "plotly_dark" if active.base == "dark" else "plotly_white"
+    pio.templates.default = f"{base}+velib"
+    st.markdown(themes.css(active), unsafe_allow_html=True)
+    _theme_picker(active)
 
 
 def masthead(title, kicker="Vélib′ · field monitor", standfirst=None, live=None):

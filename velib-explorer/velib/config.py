@@ -17,6 +17,9 @@ KAGGLE_PARQUET = RAW_DIR / "kaggle_velib_dec2025.parquet"
 LIVE_CSV = RAW_DIR / "velib_extended.csv"
 
 ELEVATION_PARQUET = DATA_DIR / "station_elevation.parquet"
+# The look picked in the sidebar. A file, not session state, so it survives a
+# browser refresh and an app restart.
+THEME_FILE = DATA_DIR / "theme.txt"
 
 SOURCES = ("archive2021", "kaggle2025", "live")
 

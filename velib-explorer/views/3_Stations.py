@@ -64,14 +64,14 @@ st.dataframe(
     column_config={
         **ui.rate_columns(table, ("Empty %", "Full %", "Either %"), "%.1f%%"),
         "Reported for %": ui.bar_column("Reported for %", 100, "%.0f%%",
-                                        color=ui.MINT),
+                                        color=ui.theme().ok),
     })
 
 st.subheader("Top 20")
 top = filtered.head(20)
 if not top.empty:
     fig = px.bar(top, x=mode, y="station_name", orientation="h",
-                 color=mode, color_continuous_scale=ui.HEAT_SCALE,
+                 color=mode, color_continuous_scale=ui.heat_scale(),
                  labels={mode: "% of the time", "station_name": ""},
                  hover_data=["coverage", "empty_pct", "full_pct"])
     fig.update_layout(height=620, yaxis=dict(autorange="reversed"),
@@ -115,7 +115,7 @@ if choice:
 
             hourly = metrics.by_hour(detail).reset_index()
             fig = px.line(hourly, x="hour", y=["empty_pct", "full_pct"],
-                          markers=True, color_discrete_map=ui.METRIC_COLORS,
+                          markers=True, color_discrete_map=ui.metric_colors(),
                           labels={"value": "% of the time",
                                   "hour": "Hour (UTC)", "variable": ""})
             fig.update_layout(height=340, title=f"{choice} — hour-of-day profile",

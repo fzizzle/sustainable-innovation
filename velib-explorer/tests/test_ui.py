@@ -36,7 +36,7 @@ def test_coverage_handles_an_empty_dataset():
 
 import pandas as pd
 
-from velib import feeds, poller, ui
+from velib import config, feeds, poller, themes, ui
 
 
 def _snap_row(ts, station_id, lat, lon):
@@ -122,32 +122,49 @@ def test_a_just_started_collector_is_waiting_for_its_first_poll():
     assert "first poll" in headline
 
 
-def test_heat_ramp_runs_mint_to_amber_to_red():
+def _ramp():
+    """The active theme's heat stops as [r, g, b] lists: calm, caution, fault."""
+    return [list(themes.rgb(colour)) for colour in themes.heat_stops(ui.theme())]
+
+
+def test_heat_ramp_runs_calm_to_caution_to_fault():
+    calm, caution, fault = _ramp()
     colours = ui.heat_columns(pd.Series([0.0, 0.5, 1.0]))
-    assert colours.loc[0].tolist() == [43, 158, 115]     # MINT_DIM
-    assert colours.loc[1].tolist() == [231, 181, 63]     # AMBER
-    assert colours.loc[2].tolist() == [242, 97, 79]      # RED
+    assert colours.loc[0].tolist() == calm
+    assert colours.loc[1].tolist() == caution
+    assert colours.loc[2].tolist() == fault
+
+
+def test_heat_ramp_blends_between_its_stops():
+    """Pinned to one theme so the arithmetic is checked against real numbers."""
+    themes.save_choice(config.THEME_FILE, "nocturne")
+    colours = ui.heat_columns(pd.Series([0.0, 0.25, 1.0]))
+    assert colours.loc[0].tolist() == [43, 158, 115]
+    assert colours.loc[1].tolist() == [137, 170, 89]     # halfway calm -> caution
+    assert colours.loc[2].tolist() == [242, 97, 79]
 
 
 def test_heat_ramp_clamps_and_draws_a_missing_score_as_healthy():
     """A NaN share used to crash the map layer's int cast."""
     colours = ui.heat_columns(
         pd.Series([-1.0, 2.0, float("nan")], index=["low", "high", "none"]))
-    assert colours.loc["low"].tolist() == [43, 158, 115]
-    assert colours.loc["high"].tolist() == [242, 97, 79]
-    assert colours.loc["none"].tolist() == [43, 158, 115]
+    calm, _caution, fault = _ramp()
+    assert colours.loc["low"].tolist() == calm
+    assert colours.loc["high"].tolist() == fault
+    assert colours.loc["none"].tolist() == calm
 
 
 def test_heat_columns_assign_straight_onto_a_frame():
     frame = pd.DataFrame({"share": [0.0, 1.0]}, index=[7, 9])
     frame[["r", "g", "b"]] = ui.heat_columns(frame["share"])
-    assert frame.loc[9, ["r", "g", "b"]].tolist() == [242, 97, 79]
+    assert frame.loc[9, ["r", "g", "b"]].tolist() == _ramp()[2]
 
 
 def test_charts_and_legend_use_the_same_ramp_as_the_maps():
-    assert [colour for _, colour in ui.HEAT_SCALE] == list(ui.HEAT_STOPS)
+    stops = themes.heat_stops(ui.theme())
+    assert [colour for _, colour in ui.heat_scale()] == list(stops)
     html = ui.heat_legend_html("0%", "17.5% or worse", "empty rate")
-    for stop in ui.HEAT_STOPS:
+    for stop in stops:
         assert stop in html
     for label in ("0%", "17.5% or worse", "empty rate"):
         assert label in html
@@ -162,8 +179,8 @@ def test_rate_columns_share_one_scale_and_follow_the_chart_colours():
     columns = ui.rate_columns(frame)
     assert columns["Empty %"]["type_config"]["max_value"] == 8.5
     assert columns["Full %"]["type_config"]["max_value"] == 8.5
-    assert columns["Empty %"]["type_config"]["color"] == ui.AMBER
-    assert columns["Full %"]["type_config"]["color"] == ui.SKY
+    assert columns["Empty %"]["type_config"]["color"] == ui.theme().caution
+    assert columns["Full %"]["type_config"]["color"] == ui.theme().note
 
 
 def test_bar_column_keeps_a_usable_scale_for_an_empty_or_all_zero_column():
@@ -175,7 +192,9 @@ def _tip_row(**over):
     row = {"station_name": "Montmartre - Etienne Marcel", "flags": "",
            "is_flagged": True, "pct": 81, "bikes": 12, "capacity": 16, "gap": 4,
            "broken_estimate": 4, "persistence": 119, "idle_min": 33,
-           "rate_per_hour": 5.3, "expected_rentals": 2.9}
+           "rate_per_hour": 5.3, "expected_rentals": 2.9,
+           "day_rentals": 37,
+           "day_since": pd.Timestamp("2026-10-01T08:02Z")}
     row.update(over)
     return row
 
@@ -187,7 +206,7 @@ def test_tooltip_accounts_for_every_dock_and_names_the_missing_ones():
     assert "16 docks" in html
     for count, label in ((12, "bikes available"), (0, "free docks"),
                          (4, "unaccounted")):
-        assert f">{count}</td><td style=\"color:{ui.PAPER}\">{label}" in html
+        assert f">{count}</td><td style=\"color:{ui.theme().text}\">{label}" in html
     assert "broken or not reporting" in html
     assert "Flagged" in html and "81%" in html
 
@@ -217,8 +236,8 @@ def test_tooltip_does_not_invent_free_docks_when_the_feed_over_counts():
     for, and the free-dock figure is what the feed implies, not clamped."""
     html = ui.live_tooltip_html(_tip_row(bikes=10, capacity=16, gap=-2,
                                          broken_estimate=0, flags="negative_gap"))
-    assert f'>8</td><td style="color:{ui.PAPER}">free docks' in html
-    assert f'>0</td><td style="color:{ui.PAPER}">unaccounted' in html
+    assert f'>8</td><td style="color:{ui.theme().text}">free docks' in html
+    assert f'>0</td><td style="color:{ui.theme().text}">unaccounted' in html
     assert '<div style="display:block;' in html      # the over-capacity note
 
 
@@ -236,7 +255,7 @@ def test_tooltip_values_are_plain_text_and_the_template_knows_them_all():
     assert list(fields.index) == list(ui.LIVE_TOOLTIP_FIELDS)
     for name, value in fields.items():
         assert isinstance(value, str) and "<" not in value and ">" not in value, name
-    placeholders = set(re.findall(r"{(.*?)}", ui.LIVE_TOOLTIP_TEMPLATE))
+    placeholders = set(re.findall(r"{(.*?)}", ui.live_tooltip_template()))
     assert placeholders == set(ui.LIVE_TOOLTIP_FIELDS) | {"station_name", "capacity", "bikes"}
 
 
@@ -245,3 +264,113 @@ def test_tooltip_hides_rather_than_omits_the_optional_sections():
     assert (renting["tip_signals_display"], renting["tip_over_display"]) == ("block", "none")
     closed = ui.live_tooltip_fields(_tip_row(flags="not_renting", is_flagged=False))
     assert closed["tip_signals_display"] == "none"
+
+
+def test_the_picked_theme_drives_every_colour_helper():
+    assert ui.theme().key == themes.DEFAULT
+    themes.save_choice(config.THEME_FILE, "papier")
+    papier = themes.THEMES["papier"]
+    assert ui.theme() is papier
+    hot = ui.heat_columns(pd.Series([1.0])).loc[0].tolist()
+    assert hot == list(themes.rgb(papier.fault))
+    assert ui.heat_scale()[-1] == [1.0, papier.fault]
+    assert ui.metric_colors()["empty_pct"] == papier.caution
+    assert ui.source_color_map()[ui.SOURCE_LABELS["live"]] == papier.ok
+    assert ui.bar_column("Score", 5)["type_config"]["color"] == papier.fault
+    assert ui.rgba(papier.ground, 220) == [244, 241, 234, 220]
+
+
+def test_the_tooltip_card_follows_the_picked_theme():
+    """deck.gl draws the tooltip outside the page stylesheet, so its colours are
+    written into the markup and must come from the active theme."""
+    themes.save_choice(config.THEME_FILE, "papier")
+    papier = themes.THEMES["papier"]
+    style = ui.live_tooltip_style()
+    assert (style["backgroundColor"], style["color"]) == (papier.surface, papier.text)
+    assert ui.live_tooltip_fields(_tip_row())["tip_color"] == papier.fault
+    html = ui.live_tooltip_html(_tip_row())
+    assert papier.muted in html and "#EAEDE8" not in html
+
+
+def test_tooltip_shows_the_days_rentals_and_since_when_they_were_counted():
+    """A total means little without its window: the collector may have started
+    at noon."""
+    html = ui.live_tooltip_html(_tip_row())
+    assert f'>37</td><td style="color:{ui.theme().text}">rentals seen' in html
+    assert "since 08:02 UTC" in html
+
+
+def test_tooltip_says_so_when_no_rentals_could_be_counted_that_day():
+    for missing in ({"day_rentals": float("nan"), "day_since": pd.NaT}, None):
+        row = _tip_row(**missing) if missing else {
+            k: v for k, v in _tip_row().items() if not k.startswith("day_")}
+        fields = ui.live_tooltip_fields(row)
+        assert fields["tip_today"] == "–"
+        assert fields["tip_today_note"] == "no usable polls yet today"
+
+
+def test_tooltip_keeps_the_days_rentals_for_an_out_of_service_station():
+    """It may have rented all morning before it closed."""
+    html = ui.live_tooltip_html(_tip_row(flags="not_renting", is_flagged=False))
+    assert ">37</td>" in html
+    assert html.index("rentals seen") < html.index('<div style="display:none">')
+
+
+def _station_day():
+    """Six docks over three polls: one rental, then one return."""
+    from velib import history
+    docks = pd.DataFrame({
+        "ts": pd.to_datetime(["2026-10-01T08:00Z", "2026-10-01T08:01Z",
+                              "2026-10-01T08:02Z"]),
+        "mechanical": [2, 1, 2], "ebike": [1, 1, 1], "free": [2, 3, 2],
+        "unaccounted": [1, 1, 1], "capacity": [6, 6, 6],
+        "is_renting": [True, True, True],
+    }, columns=list(history.DOCK_COLUMNS))
+    moves = pd.DataFrame({
+        "bucket": pd.to_datetime(["2026-10-01T08:00Z"]),
+        "rentals": [3], "returns": [2], "uncounted": [0],
+    }, columns=list(history.ACTIVITY_COLUMNS))
+    return history.slot_history(docks), moves
+
+
+def test_station_day_chart_has_one_row_per_dock_slot_and_one_cell_per_poll():
+    slots, moves = _station_day()
+    strip = ui.station_day_figure(slots, moves).data[0]
+    assert strip.type == "heatmap"
+    assert list(strip.y) == [1, 2, 3, 4, 5, 6]
+    assert strip.z.shape == (6, 3)
+    assert len(strip.x) == 4                    # cell edges: one more than polls
+    assert strip.text[0][0] == "Mechanical bike"
+    assert strip.text[1][1] == "Free"           # slot 2's bike was rented at 08:01
+
+
+def test_station_day_chart_gives_each_state_its_own_band_of_the_colour_scale():
+    """Five states, so state k must own k/5..(k+1)/5 and land in the middle."""
+    themes.save_choice(config.THEME_FILE, "papier")
+    papier = themes.THEMES["papier"]
+    strip = ui.station_day_figure(*_station_day()).data[0]
+    assert (strip.zmin, strip.zmax) == (-0.5, 4.5)
+    bands = {round(edge * 5): colour for edge, colour in strip.colorscale[::2]}
+    r, g, b = themes.rgb(papier.ok)
+    assert bands[1] == f"rgba({r},{g},{b},0.85)"             # mechanical
+    r, g, b = themes.rgb(papier.caution)
+    assert bands[3] == f"rgba({r},{g},{b},0.9)"              # unaccounted
+    assert bands[0] == "rgba(0,0,0,0)"                       # no dock: clear
+
+
+def test_station_day_chart_draws_returns_below_the_line_but_reads_them_true():
+    fig = ui.station_day_figure(*_station_day())
+    bars = {trace.name: trace for trace in fig.data if trace.type == "bar"}
+    assert list(bars["Rentals"].y) == [3]
+    assert list(bars["Returns"].y) == [-2]
+    assert list(bars["Returns"].customdata) == [2]       # what the hover shows
+
+
+def test_station_day_header_escapes_what_it_is_given():
+    html = ui.station_day_header_html(
+        "A <b> & B", "Flagged · suspicion 81%", "#F0685C", "20 docks",
+        [("Free docks", 5), ("Rentals seen", 12)])
+    assert "A &lt;b&gt; &amp; B" in html
+    assert "<b>5</b><span>Free docks</span>" in html
+    assert "<b>12</b><span>Rentals seen</span>" in html
+    assert 'style="color:#F0685C"' in html

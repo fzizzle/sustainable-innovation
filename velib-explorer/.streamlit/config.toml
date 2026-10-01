@@ -1,17 +1,21 @@
-# Nocturne field-monitor theme. Fine typography and surfaces are layered on top
-# in velib.ui.apply_theme(); these base tokens stop the white first-paint, tint
-# the native widgets (sliders, checkboxes, focus rings) in signal mint, and give
-# the canvas-drawn tables — which CSS cannot reach — the same fonts and borders.
+# Fonts are served by the app itself, from static/fonts, so no page depends on a
+# third-party font host.
+[server]
+enableStaticServing = true
+
+# The first paint. These are the default theme's values (velib.themes, "graphite")
+# and a test keeps the two in step; picking another theme in the sidebar
+# overrides them at runtime (velib.ui.apply_theme).
 [theme]
 base = "dark"
-primaryColor = "#40E0A0"
-backgroundColor = "#0E1413"
-secondaryBackgroundColor = "#141C1A"
-textColor = "#EAEDE8"
-linkColor = "#40E0A0"
-borderColor = "#28332F"
-dataframeHeaderBackgroundColor = "#141C1A"
-baseRadius = "0.6rem"
-font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, sans-serif"
-headingFont = "Fraunces:https://fonts.googleapis.com/css2?family=Fraunces:wght@600&display=swap, serif"
-codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap, monospace"
+primaryColor = "#7DB9FF"
+backgroundColor = "#0C0D0F"
+secondaryBackgroundColor = "#15171B"
+textColor = "#ECEEF0"
+linkColor = "#7DB9FF"
+borderColor = "#272B32"
+dataframeHeaderBackgroundColor = "#15171B"
+baseRadius = "10px"
+font = "'Geist', sans-serif"
+headingFont = "'Geist', sans-serif"
+codeFont = "'Geist Mono', monospace"

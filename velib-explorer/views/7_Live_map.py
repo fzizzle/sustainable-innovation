@@ -1,10 +1,11 @@
 """Live broken-bike map — a focused proof of concept.
 
 Highlights the Les Halles / Chatelet focus box as a dispatch tool: a station is
-flagged (hot) only when it is renting, clears the sidebar confidence bar, and its
-dock gap has persisted for several polls; everything else is dimmed to context
-and out-of-service stands are greyed. Colour is the suspicion likelihood, circle
-size the estimated unrentable units (a broken bike or a dead dock). A time
+flagged only when it is renting, clears the sidebar confidence bar, and its dock
+gap has persisted for several polls. Every renting station is coloured by its
+suspicion likelihood, green to red; a flagged one is drawn large, sized by its
+estimated unrentable units (a broken bike or a dead dock), with a pale ring.
+Out-of-service stands are hollow grey rings. A time
 scrubber replays the history; it auto-refreshes about once a minute. The
 likelihood is a relative suspicion index, not a calibrated probability, and
 cannot be validated on Paris — see the methodology panel.
@@ -19,7 +20,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from velib import config, detect, ui  # noqa: E402
+from velib import config, detect, history, rentals, ui  # noqa: E402
 
 REFRESH_SECONDS = 60   # the Velib GBFS feed refreshes about once a minute
 CITY = "paris"         # the focus box is in Paris; Lyon has no stations here
@@ -55,14 +56,66 @@ min_persist = st.sidebar.number_input(
     help="A dock gap must survive this many consecutive polls (~1 min each) "
          "before a station is flagged, so rebalancing vans and one-off "
          "mis-reports don't trigger it.")
-follow_live = st.sidebar.checkbox("Follow live (latest poll)", value=True,
-                                  key="live_follow", bind="query-params")
 st.sidebar.caption(
     f"Auto-refreshes every {REFRESH_SECONDS}s. The feed itself only updates "
     "about once a minute, so that is as fresh as the data gets.")
 
 FOCUS = (config.LIVE_FOCUS.min_lat, config.LIVE_FOCUS.max_lat,
          config.LIVE_FOCUS.min_lon, config.LIVE_FOCUS.max_lon)
+
+MAP_KEY = "live_map"       # Streamlit keeps the map's selection under this key
+LAYER_ID = "stations"
+
+
+def selected_station():
+    """The id of the station last clicked on the map, or None. Clicking it again,
+    or clicking empty map, clears it."""
+    state = st.session_state.get(MAP_KEY)
+    if not state:
+        return None
+    objects = state["selection"]["objects"].get(LAYER_ID, [])
+    return objects[0]["station_id"] if objects else None
+
+
+def render_station_day(station, snaps, events, as_of):
+    """The panel for the clicked station: where its docks were through the day."""
+    docks = history.dock_history(snaps, station["station_id"], as_of)
+    moves = history.activity(events, station["station_id"], as_of)
+    if docks.empty:
+        st.info(f"No polls for {station['station_name']} on this day yet.")
+        return
+    slots = history.slot_history(docks)
+    now = docks.iloc[-1]
+    window = (f"{int(now['capacity'])} docks · {docks['ts'].iloc[0]:%d %b %H:%M}"
+              f"–{docks['ts'].iloc[-1]:%H:%M} UTC · {len(docks)} polls")
+    with st.container(border=True):
+        st.markdown(ui.station_day_header_html(
+            station["station_name"], station["tip_status"], station["tip_color"],
+            window,
+            [("Mechanical", now["mechanical"]), ("Electric", now["ebike"]),
+             ("Free docks", now["free"]),
+             (ui.UNACCOUNTED_LABEL.capitalize(), now["unaccounted"]),
+             ("Rentals seen", moves["rentals"].sum()),
+             ("Returns seen", moves["returns"].sum()),
+             ("Sat all day, at most", history.sat_all_day(slots))]),
+            unsafe_allow_html=True)
+        ui.chart(ui.station_day_figure(slots, moves))
+        uncounted = int(moves["uncounted"].sum())
+        set_aside = (f" {uncounted} poll intervals were set aside as ambiguous "
+                     "(a rebalancing van, a capacity change, or the station not "
+                     "renting) and count no rentals." if uncounted else "")
+        st.caption(
+            "One row per dock, but the rows are **slots, not the station's "
+            "numbered docks**: the feed publishes counts per station — so many "
+            "mechanical bikes, electric bikes, free docks, and the rest "
+            f"{ui.UNACCOUNTED_LABEL} ({ui.UNACCOUNTED_NOTE}) — and never says "
+            "which dock is which. The counts are laid onto the rows so that as "
+            "little as possible changes between polls, and when a bike leaves it "
+            "is taken to be the most recent arrival. A row that holds a bike all "
+            "day is therefore the *most* that could have sat there untouched, "
+            "not proof that one did. A blank column is a break in collection. "
+            "Rentals and returns are a floor — a rental and a return inside the "
+            "same minute cancel out." + set_aside)
 
 
 @st.fragment(run_every=REFRESH_SECONDS)
@@ -72,15 +125,27 @@ def render_live():
         st.info("No stations in the focus box yet.")
         return
 
+    # The time control sits on the page, always visible: following the latest
+    # poll by default, and a scrubber over every collected poll once that is
+    # switched off. Options are the display strings themselves, since that is
+    # what the URL binding stores; seconds keep them unique, as two polls can
+    # share a minute.
     times = sorted(snaps["ts"].unique())
+    stamps = {pd.Timestamp(t).strftime("%d %b %H:%M:%S UTC"): t for t in times}
+    follow_col, time_col = st.columns([1, 4], vertical_alignment="bottom")
+    follow_live = follow_col.toggle(
+        "Follow live", value=True, key="live_follow", bind="query-params",
+        help="On: the map shows the latest poll and moves with it. Off: drag "
+             "the slider to replay any poll collected so far.")
     if follow_live or len(times) == 1:
+        time_col.select_slider(
+            "Latest poll — switch off Follow live to scrub back through the day",
+            options=list(stamps), value=list(stamps)[-1], disabled=True)
         as_of = times[-1]
     else:
-        # Options are the display strings themselves, since that is what the URL
-        # binding stores. Seconds keep them unique: two polls can share a minute.
-        stamps = {pd.Timestamp(t).strftime("%d %b %H:%M:%S UTC"): t for t in times}
-        picked = st.select_slider(
-            "Time", options=list(stamps), value=list(stamps)[-1],
+        picked = time_col.select_slider(
+            "Replaying — drag to any poll collected so far",
+            options=list(stamps), value=list(stamps)[-1],
             key="live_time", bind="query-params")
         as_of = stamps[picked]
 
@@ -130,29 +195,39 @@ def render_live():
                    pd.Timestamp(as_of).strftime("%d %b · UTC"),
                    delta_color="off", delta_arrow="off")
 
-    # Flagged = hot (colour by likelihood, size by unrentable count, a pale ring
-    # so it lifts off the basemap); renting but unflagged = dim context; out of
+    # Every renting station is coloured by its likelihood, so a healthy one is
+    # green and the legend under the map is true of every dot. Flagged = large
+    # (size by unrentable count) with a pale ring so it lifts off the basemap;
+    # renting but unflagged = a small dot, outlined in the page colour; out of
     # service = a hollow grey ring.
     share = cf["likelihood"].clip(0.0, 1.0)
     cf["pct"] = (share * 100).round(0).astype(int)
     cf["idle_min"] = cf["idle_minutes"].round(0).astype(int)
     cf[["r", "g", "b"]] = ui.heat_columns(share)
     cf["a"] = 215
-    cf[["lr", "lg", "lb", "la"]] = [234, 237, 232, 235]
+    look = ui.theme()
+    cf[["lr", "lg", "lb", "la"]] = ui.rgba(look.text, 235)
     cf["radius"] = 24 + 28 * cf["broken_estimate"].clip(upper=8)
     dim = (~out_of_service) & (~flagged)
-    cf.loc[dim, ["r", "g", "b", "a"]] = [86, 112, 104, 120]
-    cf.loc[dim, ["lr", "lg", "lb", "la"]] = [147, 160, 154, 190]
+    cf.loc[dim, "a"] = 200
+    cf.loc[dim, ["lr", "lg", "lb", "la"]] = ui.rgba(look.ground, 230)
     cf.loc[dim, "radius"] = 14
-    cf.loc[out_of_service, ["r", "g", "b", "a"]] = [130, 130, 130, 35]
-    cf.loc[out_of_service, ["lr", "lg", "lb", "la"]] = [147, 160, 154, 210]
+    cf.loc[out_of_service, ["r", "g", "b", "a"]] = ui.rgba(look.muted, 25)
+    cf.loc[out_of_service, ["lr", "lg", "lb", "la"]] = ui.rgba(look.muted, 220)
     cf.loc[out_of_service, "radius"] = 15
+    # The clicked station wears the accent ring, whatever else it is.
+    selected_id = selected_station()
+    cf.loc[cf["station_id"] == selected_id, ["lr", "lg", "lb", "la"]] = ui.rgba(look.accent, 255)
 
+    # The day's rentals go into the tooltip as text; the raw columns (one is a
+    # timestamp) are dropped again so the map layer is not asked to serialise them.
+    cf = cf.join(rentals.rentals_on_day(events, as_of), on="station_id")
     cf[list(ui.LIVE_TOOLTIP_FIELDS)] = cf.apply(ui.live_tooltip_fields, axis=1)
+    cf = cf.drop(columns=list(rentals.DAY_COLUMNS))
 
     deck = pdk.Deck(
         layers=[pdk.Layer(
-            "ScatterplotLayer", data=cf, get_position="[lon, lat]",
+            "ScatterplotLayer", id=LAYER_ID, data=cf, get_position="[lon, lat]",
             get_fill_color="[r, g, b, a]", get_radius="radius",
             stroked=True, get_line_color="[lr, lg, lb, la]",
             line_width_min_pixels=1.5,
@@ -160,15 +235,16 @@ def render_live():
         initial_view_state=pdk.ViewState(
             latitude=float(cf["lat"].mean()), longitude=float(cf["lon"].mean()),
             zoom=15.1, pitch=0),
-        tooltip={"html": ui.LIVE_TOOLTIP_TEMPLATE,
-                 "style": ui.LIVE_TOOLTIP_STYLE},
+        tooltip={"html": ui.live_tooltip_template(),
+                 "style": ui.live_tooltip_style()},
         map_style=None)
     # The focus box is ~1.3 km square; a full-width map stretches it into a thin
     # strip and the cluster becomes unreadable. Keep the map in a near-square
     # column and give the rest of the row to the list a dispatcher reads off.
     map_col, queue_col = st.columns(2, gap="large")
     with map_col:
-        st.pydeck_chart(deck, width="stretch", height=520)
+        st.pydeck_chart(deck, width="stretch", height=520, key=MAP_KEY,
+                        on_select="rerun", selection_mode="single-object")
         ui.heat_legend("0 · healthy", "suspect · 1", "suspicion L")
     with queue_col:
         if flagged_df.empty:
@@ -189,7 +265,7 @@ def render_live():
             column_config={
                 "Suspicion": ui.bar_column("Suspicion", 100, "%d%%"),
                 "Unaccounted docks": st.column_config.NumberColumn(
-                    "Unaccounted docks", width="small",
+                    "Unaccounted docks", width="medium",
                     help="Docks the feed counts in the station's capacity but "
                          "reports as neither holding a rentable bike nor free: "
                          "a broken bike locked in the dock, or a dock that is "
@@ -197,9 +273,16 @@ def render_live():
             })
     dead_n = int(out_of_service.sum())
     st.caption(
-        f"● Hot = flagged ({len(flagged_df)} ≥{confidence:.0%} with a gap held "
-        f"≥{int(min_persist)} polls, sized by unrentable units). · Dim = renting "
-        f"but below the bar. Grey = {dead_n} out of service.")
+        f"Colour is suspicion, green to red. Large with a pale ring = flagged "
+        f"({len(flagged_df)} ≥{confidence:.0%} with a gap held "
+        f"≥{int(min_persist)} polls, sized by unrentable units). Small = renting "
+        f"but below the bar. Hollow grey = {dead_n} out of service.")
+
+    chosen = cf[cf["station_id"] == selected_id]
+    if chosen.empty:
+        st.caption("Click a station on the map to see its docks through the day.")
+    else:
+        render_station_day(chosen.iloc[0], snaps, events, as_of)
 
 
 render_live()
@@ -233,11 +316,12 @@ with st.expander("How this is calculated", expanded=True):
              r"\qquad\qquad L \in [0,\,1]")
     ui.heat_legend("0 · healthy", "suspect · 1", "colour = likelihood L")
     st.markdown(
-        "**On the map** — a station is **flagged** (hot, colour by likelihood $L$, size by "
+        "**On the map** — every renting station is coloured by its likelihood $L$, green "
+        "to red. A station is **flagged** (drawn large with a pale ring, size by "
         "unrentable units $\\max(g,0)$ — a broken bike *or* a dead dock) only when it is "
         "renting, clears the confidence bar, and its gap has persisted for the set number "
-        "of polls. Renting stations below the bar are **dimmed** to context; **out-of-service** "
-        "(not renting) stands are **greyed** and never flagged — their gap is almost surely "
+        "of polls. Renting stations below the bar stay **small**; **out-of-service** "
+        "(not renting) stands are **hollow grey rings** and never flagged — their gap is almost surely "
         "dead docks and their silence just emptiness. The headline "
         "*confidence-weighted units* discounts each flagged station by its own "
         "likelihood — a weighted count, not a calibrated expectation.")

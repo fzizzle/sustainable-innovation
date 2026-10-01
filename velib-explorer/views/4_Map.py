@@ -58,8 +58,10 @@ st.pydeck_chart(pdk.Deck(
         get_position="[lon, lat]", get_fill_color="[r, g, b, 200]",
         get_radius="radius", pickable=True, radius_min_pixels=3,
         radius_max_pixels=40,
-        # An ink outline keeps overlapping stations readable as separate dots.
-        stroked=True, get_line_color=[14, 20, 19, 220], line_width_min_pixels=1)],
+        # An outline in the page colour keeps overlapping stations readable
+        # as separate dots.
+        stroked=True, get_line_color=ui.rgba(ui.theme().ground, 220),
+        line_width_min_pixels=1)],
     initial_view_state=pdk.ViewState(latitude=float(stations["lat"].mean()),
                                      longitude=float(stations["lon"].mean()),
                                      zoom=12.4, pitch=0),
@@ -104,7 +106,7 @@ else:
         fig = px.scatter(
             joined, x="elevation_m", y=metric, hover_name="station_name",
             size="capacity", trendline="ols", color=metric,
-            color_continuous_scale=ui.HEAT_SCALE,
+            color_continuous_scale=ui.heat_scale(),
             labels={"elevation_m": "Elevation (m)",
                     metric: "% of the time"})
         fig.update_layout(height=440, coloraxis_showscale=False)

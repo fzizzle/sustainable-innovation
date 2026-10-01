@@ -1,0 +1,118 @@
+"""Every selectable theme must be complete, legible and self-contained."""
+
+import re
+import tomllib
+
+import pytest
+
+from velib import config, themes
+
+ALL = list(themes.THEMES.values())
+COLOURS = ("ground", "surface", "raised", "line", "text", "muted", "accent",
+           "ok", "calm", "caution", "fault", "note", "past")
+SIGNALS = ("accent", "ok", "calm", "caution", "fault", "note", "past")
+
+
+def test_contrast_matches_the_wcag_reference_values():
+    assert themes.contrast("#000000", "#FFFFFF") == pytest.approx(21.0)
+    assert themes.contrast("#FFFFFF", "#000000") == pytest.approx(21.0)
+    assert themes.contrast("#777777", "#777777") == pytest.approx(1.0)
+
+
+def test_themes_are_keyed_by_their_own_key_and_the_default_exists():
+    assert all(key == theme.key for key, theme in themes.THEMES.items())
+    assert themes.DEFAULT in themes.THEMES
+    assert len({theme.name for theme in ALL}) == len(ALL)
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_every_colour_is_a_six_digit_hex(theme):
+    """rgb() and Streamlit's theme options both need the long form."""
+    for name in COLOURS:
+        assert re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(theme, name)), name
+    assert theme.base in ("dark", "light")
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_text_is_legible_on_every_surface(theme):
+    for surface in (theme.ground, theme.surface):
+        assert themes.contrast(theme.text, surface) >= 7       # WCAG AAA body
+        assert themes.contrast(theme.muted, surface) >= 4.5    # WCAG AA body
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_signal_colours_stand_out_from_the_cards_they_sit_on(theme):
+    """Bars, chart lines and map dots are graphics: WCAG asks for 3:1."""
+    for name in SIGNALS:
+        assert themes.contrast(getattr(theme, name), theme.surface) >= 3, name
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_the_meanings_never_share_a_colour(theme):
+    """Empty (caution), full (note) and either (fault) sit side by side on the
+    charts, and ok must never be mistaken for any of them."""
+    meanings = [theme.ok, theme.caution, theme.fault, theme.note]
+    assert len(set(meanings)) == len(meanings)
+    assert themes.metric_colors(theme) == {
+        "empty_pct": theme.caution, "full_pct": theme.note, "bad_pct": theme.fault}
+    assert themes.heat_stops(theme) == (theme.calm, theme.caution, theme.fault)
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_every_font_a_theme_uses_is_shipped_with_the_app(theme):
+    for family, _fallback in (theme.display, theme.body, theme.mono):
+        assert family in themes.FONT_FACES, family
+        for file, _weight, _style in themes.FONT_FACES[family]:
+            assert (config.APP_ROOT / "static" / "fonts" / file).is_file(), file
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_css_loads_only_the_themes_own_fonts_from_the_app(theme):
+    css = themes.css(theme)
+    used = {theme.display[0], theme.body[0], theme.mono[0]}
+    for family in themes.FONT_FACES:
+        assert (f"font-family:'{family}'" in css) == (family in used), family
+    assert "fonts.googleapis.com" not in css
+    assert "http" not in css.replace("http://www.w3.org/2000/svg", "")
+
+
+def test_the_stylesheet_reads_tokens_and_never_hard_codes_a_colour():
+    """A hex or rgb() in the shared stylesheet would be right in one theme and
+    wrong in the rest."""
+    assert not re.search(r"#[0-9A-Fa-f]{3,8}\b", themes.STYLESHEET)
+    assert "rgb(" not in themes.STYLESHEET and "rgba(" not in themes.STYLESHEET
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_every_token_the_stylesheet_reads_is_defined(theme):
+    defined = set(re.findall(r"--([a-z-]+):", themes.variables_css(theme)))
+    read = set(re.findall(r"var\(--([a-z-]+)\)", themes.STYLESHEET))
+    assert read <= defined, read - defined
+
+
+def test_an_unsaved_or_unreadable_choice_is_the_default(tmp_path):
+    assert themes.load_choice(tmp_path / "missing.txt").key == themes.DEFAULT
+    garbage = tmp_path / "theme.txt"
+    garbage.write_text("no-such-theme\n")
+    assert themes.load_choice(garbage).key == themes.DEFAULT
+
+
+def test_a_saved_choice_is_read_back(tmp_path):
+    path = tmp_path / "nested" / "theme.txt"
+    themes.save_choice(path, "papier")
+    assert themes.load_choice(path).key == "papier"
+
+
+def test_saving_an_unknown_key_stores_the_default(tmp_path):
+    path = tmp_path / "theme.txt"
+    themes.save_choice(path, "no-such-theme")
+    assert path.read_text() == themes.DEFAULT
+
+
+def test_config_toml_paints_the_default_theme_first():
+    """If these drift, the app flashes one theme then reruns into another."""
+    with open(config.APP_ROOT / ".streamlit" / "config.toml", "rb") as handle:
+        settings = tomllib.load(handle)
+    native = themes.native(themes.THEMES[themes.DEFAULT])
+    assert {f"theme.{key}": value for key, value in settings["theme"].items()} == native
+    assert settings["server"]["enableStaticServing"] is True

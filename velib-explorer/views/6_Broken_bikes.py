@@ -72,8 +72,10 @@ st.dataframe(
     table.round(3), width="stretch", hide_index=True, height=440,
     column_config={
         "Idle (min)": st.column_config.NumberColumn("Idle (min)", format="%.0f"),
-        "Staleness": ui.bar_column("Staleness", 1, "%.2f", color=ui.AMBER),
-        "Gap score": ui.bar_column("Gap score", 1, "%.2f", color=ui.AMBER),
+        "Staleness": ui.bar_column("Staleness", 1, "%.2f",
+                                   color=ui.theme().caution),
+        "Gap score": ui.bar_column("Gap score", 1, "%.2f",
+                                   color=ui.theme().caution),
         "Score": ui.bar_column("Score", table["Score"].max(), "%.2f"),
     })
 
@@ -141,7 +143,8 @@ if not mappable.empty:
                           get_position="[lon, lat]",
                           get_fill_color="[r, g, b, 200]", get_radius="radius",
                           pickable=True, radius_min_pixels=4,
-                          stroked=True, get_line_color=[14, 20, 19, 220],
+                          stroked=True,
+                          get_line_color=ui.rgba(ui.theme().ground, 220),
                           line_width_min_pixels=1)],
         initial_view_state=pdk.ViewState(
             latitude=float(mappable["lat"].mean()),

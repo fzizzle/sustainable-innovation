@@ -69,8 +69,8 @@ melted = headline.melt(id_vars="Dataset", value_vars=["Empty %", "Full %"],
                        var_name="Metric", value_name="Percent")
 fig = px.bar(melted, x="Dataset", y="Percent", color="Metric", barmode="group",
              text_auto=".2f",
-             color_discrete_map={"Empty %": ui.METRIC_COLORS["empty_pct"],
-                                 "Full %": ui.METRIC_COLORS["full_pct"]})
+             color_discrete_map={"Empty %": ui.metric_colors()["empty_pct"],
+                                 "Full %": ui.metric_colors()["full_pct"]})
 fig.update_layout(height=400, yaxis_title="% of the time")
 ui.chart(fig)
 
