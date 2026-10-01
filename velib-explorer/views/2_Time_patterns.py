@@ -50,10 +50,11 @@ for source in sources:
 if frames:
     combined = pd.concat(frames).sort_values("hour")
     fig = px.line(combined, x="hour", y=metric, color="Dataset", markers=True,
+                  color_discrete_map=ui.source_color_map(),
                   labels={"hour": f"Hour ({tz})", metric: "% of the time"})
     fig.update_layout(hovermode="x unified", height=430,
                       legend=dict(orientation="h", y=-0.2))
-    st.plotly_chart(fig, width="stretch")
+    ui.chart(fig)
     if tz == "Europe/Paris":
         st.caption("Paris is UTC+1 for every period in these datasets.")
 
@@ -77,12 +78,14 @@ for source in sources:
     daily = daily.reset_index()
 
     fig = go.Figure()
-    fig.add_scatter(x=daily["ts"], y=daily["empty_pct"], name="Empty", mode="lines")
-    fig.add_scatter(x=daily["ts"], y=daily["full_pct"], name="Full", mode="lines")
+    fig.add_scatter(x=daily["ts"], y=daily["empty_pct"], name="Empty", mode="lines",
+                    line=dict(color=ui.METRIC_COLORS["empty_pct"]))
+    fig.add_scatter(x=daily["ts"], y=daily["full_pct"], name="Full", mode="lines",
+                    line=dict(color=ui.METRIC_COLORS["full_pct"]))
     fig.update_layout(title=ui.SOURCE_LABELS[source], height=280,
                       yaxis_title="% of the time", hovermode="x unified",
                       margin=dict(t=40, b=20))
-    st.plotly_chart(fig, width="stretch")
+    ui.chart(fig)
 
 st.subheader("Weekday against weekend")
 weekday_rows = []
@@ -101,6 +104,7 @@ for source in sources:
             "Full %": round(ui.weighted_rate(group, "full_pct"), 2),
         })
 if weekday_rows:
-    st.dataframe(pd.DataFrame(weekday_rows), width="stretch", hide_index=True)
+    weekday = pd.DataFrame(weekday_rows)
+    st.dataframe(weekday, width="stretch", hide_index=True, column_config=ui.rate_columns(weekday))
 
 ui.show_caveats(sources)

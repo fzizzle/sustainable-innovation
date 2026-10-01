@@ -42,7 +42,7 @@ filtered = stations[stations["obs"] >= min_obs].sort_values(mode, ascending=Fals
 
 cols = st.columns(4)
 cols[0].metric("Stations shown", f"{len(filtered):,}")
-cols[1].metric("Empty or full >25% of the time",
+cols[1].metric("Bad >25% of time",
                f"{int((filtered['bad_pct'] > 25).sum()):,}")
 cols[2].metric("Mean empty", f"{filtered['empty_pct'].mean():.2f}%")
 cols[3].metric("Mean full", f"{filtered['full_pct'].mean():.2f}%")
@@ -52,26 +52,31 @@ if search:
     filtered = filtered[filtered["station_name"].str.contains(search, case=False,
                                                               na=False)]
 
+table = (filtered[["station_name", "empty_pct", "full_pct", "bad_pct",
+                   "capacity", "coverage"]]
+         .rename(columns={"station_name": "Station",
+                          "empty_pct": "Empty %", "full_pct": "Full %",
+                          "bad_pct": "Either %", "capacity": "Capacity",
+                          "coverage": "Reported for %"})
+         .round(2))
 st.dataframe(
-    filtered[["station_name", "empty_pct", "full_pct", "bad_pct",
-              "capacity", "coverage"]]
-    .rename(columns={"station_name": "Station",
-                     "empty_pct": "Empty %", "full_pct": "Full %",
-                     "bad_pct": "Either %", "capacity": "Capacity",
-                     "coverage": "Reported for %"})
-    .round(2),
-    width="stretch", hide_index=True, height=400)
+    table, width="stretch", hide_index=True, height=400,
+    column_config={
+        **ui.rate_columns(table, ("Empty %", "Full %", "Either %"), "%.1f%%"),
+        "Reported for %": ui.bar_column("Reported for %", 100, "%.0f%%",
+                                        color=ui.MINT),
+    })
 
 st.subheader("Top 20")
 top = filtered.head(20)
 if not top.empty:
     fig = px.bar(top, x=mode, y="station_name", orientation="h",
-                 color=mode, color_continuous_scale="Reds",
+                 color=mode, color_continuous_scale=ui.HEAT_SCALE,
                  labels={mode: "% of the time", "station_name": ""},
                  hover_data=["coverage", "empty_pct", "full_pct"])
     fig.update_layout(height=620, yaxis=dict(autorange="reversed"),
                       coloraxis_showscale=False)
-    st.plotly_chart(fig, width="stretch")
+    ui.chart(fig)
 
 st.divider()
 st.subheader("One station in detail")
@@ -110,12 +115,12 @@ if choice:
 
             hourly = metrics.by_hour(detail).reset_index()
             fig = px.line(hourly, x="hour", y=["empty_pct", "full_pct"],
-                          markers=True,
+                          markers=True, color_discrete_map=ui.METRIC_COLORS,
                           labels={"value": "% of the time",
                                   "hour": "Hour (UTC)", "variable": ""})
             fig.update_layout(height=340, title=f"{choice} — hour-of-day profile",
                               hovermode="x unified")
-            st.plotly_chart(fig, width="stretch")
+            ui.chart(fig)
 
             if detail["docks_free"].notna().any():
                 gap = detail["dock_gap"].dropna()

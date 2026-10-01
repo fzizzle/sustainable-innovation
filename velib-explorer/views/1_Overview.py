@@ -47,7 +47,8 @@ for source in sources:
         "Full %": round(ui.weighted_rate(timeline, "full_pct"), 2),
     })
 
-st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+overview = pd.DataFrame(rows)
+st.dataframe(overview, width="stretch", hide_index=True, column_config=ui.rate_columns(overview))
 
 st.caption(
     "Empty and Full are the **share of the time** a station was unusable, across "

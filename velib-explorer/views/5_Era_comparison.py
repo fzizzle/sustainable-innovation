@@ -63,15 +63,16 @@ for source in sources:
         "Bad >25%": int((kept["bad_pct"] > 25).sum()),
     })
 headline = pd.DataFrame(rows)
-st.dataframe(headline, width="stretch", hide_index=True)
+st.dataframe(headline, width="stretch", hide_index=True, column_config=ui.rate_columns(headline))
 
 melted = headline.melt(id_vars="Dataset", value_vars=["Empty %", "Full %"],
                        var_name="Metric", value_name="Percent")
 fig = px.bar(melted, x="Dataset", y="Percent", color="Metric", barmode="group",
              text_auto=".2f",
-             color_discrete_map={"Empty %": "#c0392b", "Full %": "#2874a6"})
+             color_discrete_map={"Empty %": ui.METRIC_COLORS["empty_pct"],
+                                 "Full %": ui.METRIC_COLORS["full_pct"]})
 fig.update_layout(height=400, yaxis_title="% of the time")
-st.plotly_chart(fig, width="stretch")
+ui.chart(fig)
 
 st.info(
     "**The move is in Full %, not Empty %.** If the failure mode has shifted "
@@ -92,10 +93,11 @@ if frames:
                                    "full_pct": "Full"}.get, key="era_metric")
     fig = px.line(combined.sort_values("hour"), x="hour", y=metric,
                   color="Dataset", markers=True,
+                  color_discrete_map=ui.source_color_map(),
                   labels={"hour": "Hour (UTC)", metric: "% of the time"})
     fig.update_layout(height=430, hovermode="x unified",
                       legend=dict(orientation="h", y=-0.2))
-    st.plotly_chart(fig, width="stretch")
+    ui.chart(fig)
 
 st.subheader("Stations that are chronically bad in every era")
 st.caption(
@@ -129,6 +131,8 @@ if len(tables) >= 2:
                    .sort_values("_worst", ascending=False)
                    .drop(columns="_worst")
                    .head(25))
-        st.dataframe(chronic, width="stretch", hide_index=True)
+        eras = [ui.SOURCE_LABELS[source] for source in tables]
+        st.dataframe(chronic, width="stretch", hide_index=True,
+                     column_config=ui.rate_columns(chronic, eras, "%.1f%%"))
 
 ui.show_caveats(sources)
