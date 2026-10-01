@@ -41,29 +41,32 @@ if stations.empty:
 # Colour scaled to the 95th percentile so one outlier cannot wash the map out.
 ceiling = max(float(stations[metric].quantile(0.95)), 1e-6)
 share = (stations[metric] / ceiling).clip(0, 1)
-stations["r"] = (255 * share).astype(int)
-stations["g"] = (200 * (1 - share)).astype(int)
-stations["b"] = 60
+stations[["r", "g", "b"]] = ui.heat_columns(share)
 stations["radius"] = stations["capacity"].fillna(20).astype(float) * 1.6 + 30
 stations["label"] = stations["station_name"]
 stations["value"] = stations[metric].round(2)
 
+rate = {"empty_pct": "empty", "full_pct": "full", "bad_pct": "empty-or-full"}[metric]
 st.caption(
-    f"Colour is the {metric.replace('_pct', '')} rate — red is worse, scaled to "
-    f"the 95th percentile ({ceiling:.1f}%). Circle size is station capacity."
+    f"Colour is the {rate} rate, capped at the 95th percentile so one outlier "
+    "cannot wash the map out. Circle size is station capacity."
 )
 
 st.pydeck_chart(pdk.Deck(
     layers=[pdk.Layer(
         "ScatterplotLayer", data=stations,
-        get_position="[lon, lat]", get_fill_color="[r, g, b, 180]",
+        get_position="[lon, lat]", get_fill_color="[r, g, b, 200]",
         get_radius="radius", pickable=True, radius_min_pixels=3,
-        radius_max_pixels=40)],
-    initial_view_state=pdk.ViewState(latitude=48.8566, longitude=2.3522,
-                                     zoom=11, pitch=0),
+        radius_max_pixels=40,
+        # An ink outline keeps overlapping stations readable as separate dots.
+        stroked=True, get_line_color=[14, 20, 19, 220], line_width_min_pixels=1)],
+    initial_view_state=pdk.ViewState(latitude=float(stations["lat"].mean()),
+                                     longitude=float(stations["lon"].mean()),
+                                     zoom=12.4, pitch=0),
     tooltip={"text": "{label}\n{value}%  ({obs} obs)"},
     map_style=None,
-))
+), height=560)
+ui.heat_legend("0%", f"{ceiling:.1f}% or worse", f"{rate} rate")
 
 st.divider()
 st.subheader("Does height explain it?")
@@ -101,11 +104,11 @@ else:
         fig = px.scatter(
             joined, x="elevation_m", y=metric, hover_name="station_name",
             size="capacity", trendline="ols", color=metric,
-            color_continuous_scale="Reds",
+            color_continuous_scale=ui.HEAT_SCALE,
             labels={"elevation_m": "Elevation (m)",
                     metric: "% of the time"})
         fig.update_layout(height=440, coloraxis_showscale=False)
-        st.plotly_chart(fig, width="stretch")
+        ui.chart(fig)
 
         st.markdown("**By elevation quartile**")
         quartiles = joined.assign(
@@ -117,11 +120,11 @@ else:
                         full_pct=("full_pct", "mean"))
                    .round(2).reset_index())
         summary["band"] = summary["band"].astype(str)
-        st.dataframe(summary.rename(columns={
+        summary = summary.rename(columns={
             "band": "Elevation band (m)", "stations": "Stations",
             "mean_elevation": "Mean elevation (m)",
-            "empty_pct": "Empty %", "full_pct": "Full %"}),
-            width="stretch", hide_index=True)
+            "empty_pct": "Empty %", "full_pct": "Full %"})
+        st.dataframe(summary, width="stretch", hide_index=True, column_config=ui.rate_columns(summary))
 
         st.markdown("**3D — bar height is real ground elevation, colour is failure rate**")
         joined["elev_scaled"] = joined["elevation_m"] * 12
@@ -130,8 +133,9 @@ else:
                 "ColumnLayer", data=joined, get_position="[lon, lat]",
                 get_elevation="elev_scaled", elevation_scale=1, radius=60,
                 get_fill_color="[r, g, b, 200]", pickable=True, extruded=True)],
-            initial_view_state=pdk.ViewState(latitude=48.8566, longitude=2.3522,
-                                             zoom=11, pitch=50, bearing=15),
+            initial_view_state=pdk.ViewState(latitude=float(joined["lat"].mean()),
+                                             longitude=float(joined["lon"].mean()),
+                                             zoom=12, pitch=50, bearing=15),
             tooltip={"text": "{label}\n{value}%  {elevation_m} m"},
             map_style=None,
         ))
