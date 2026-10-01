@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.14, Streamlit 1.64, Plotly 7.1, pydeck 0.9, pandas 3.0, pytest 9.
 
-**Status (2026-10-01):** Implemented in the working tree on top of `4dbecf6` and verified (`1 failed, 236 passed`, the failure being the known raw-data test). **Not committed.** Do not re-apply; the diffs below are against `4dbecf6`.
+**Status (2026-10-01):** Implemented in the working tree on top of `4dbecf6` and verified (`1 failed, 236 passed`, the failure being the known raw-data test). Committed 2026-10-01. Do not re-apply; the diffs below are against `4dbecf6`.
 
 **Decision (2026-10-01):** the user chose **Graphite** as the default and asked to keep the other three in reserve. After this plan was written, `DEFAULT` in `velib/themes.py` became `"graphite"` (listed first in the picker), `.streamlit/config.toml` took Graphite's first-paint values, and the heat-ramp tests in `tests/test_ui.py` stopped assuming Nocturne's colours. The code blocks below still show Nocturne as the default.
 

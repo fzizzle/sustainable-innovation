@@ -1,4 +1,7 @@
-velib-explorer/data/
+# Built aggregates and the saved theme stay local; the collected snapshots are
+# kept in the repo (see the exception under *.parquet below).
+velib-explorer/data/*
+!velib-explorer/data/snapshots/
 velib-data/raw/
 velib-data/*.parquet
 velib-data/*.csv
@@ -14,9 +17,11 @@ __pycache__/
 # stray duplicate Kaggle downloads
 velib_concat.parquet*
 *.parquet
+!velib-explorer/data/snapshots/**/*.parquet
 
 # SDD scratch workspace
 .superpowers/
 
 velib-explorer/poller.log
+velib-explorer/streamlit.log
 velib-explorer/poller.pid

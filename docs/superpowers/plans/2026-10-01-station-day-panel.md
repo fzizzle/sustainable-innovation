@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.14, Streamlit 1.64, Plotly 7.1, pydeck 0.9, pandas 3.0, pytest 9.
 
-**Status (2026-10-01):** Implemented in the working tree on top of `4dbecf6` plus the uncommitted theme work, and verified (`1 failed, 264 passed`, the failure being the known raw-data test). **Not committed.** Do not re-apply.
+**Status (2026-10-01):** Implemented in the working tree on top of `4dbecf6` plus the uncommitted theme work, and verified (`1 failed, 264 passed`, the failure being the known raw-data test). Committed 2026-10-01. Do not re-apply.
 
 **Amended (2026-10-01):** after seeing the stacked chart of Tasks 1–3, the user asked for the history *per dock*. Offered the choice, they picked a dock-slot strip built from the counts over investigating a private per-dock API. **Task 5** at the end replaces the stacked chart with that strip; where it disagrees with Tasks 2–3, Task 5 wins.
 
