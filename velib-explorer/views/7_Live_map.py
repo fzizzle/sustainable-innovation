@@ -112,34 +112,40 @@ def render_live():
     cols = st.columns(4)
     cols[0].metric("Flagged to visit", f"{len(flagged_df)}",
                    f"≥{confidence:.0%} · held ≥{int(min_persist)} polls",
-                   delta_color="off")
+                   delta_color="off", delta_arrow="off")
     cols[1].metric(
-        "Confidence-weighted units", f"{expected_broken}",
+        "Weighted units", f"{expected_broken}",
         help="Σ likelihood × unrentable units over the flagged stations — each "
              "discounted by its own suspicion. L is not a calibrated probability, "
              "so this is a weighted count, not a true expectation.")
     if not flagged_df.empty:
         worst = flagged_df.loc[flagged_df["likelihood"].idxmax()]
         cols[2].metric("Top suspect", f"{worst['likelihood']:.0%}",
-                       worst["station_name"], delta_color="off")
+                       worst["station_name"], delta_color="off",
+                       delta_arrow="off")
     else:
-        cols[2].metric("Top suspect", "—", "none above the bar", delta_color="off")
-    cols[3].metric("As of", pd.Timestamp(as_of).strftime("%d %b %H:%M UTC"))
+        cols[2].metric("Top suspect", "—", "none above the bar",
+                       delta_color="off", delta_arrow="off")
+    cols[3].metric("As of", pd.Timestamp(as_of).strftime("%H:%M"),
+                   pd.Timestamp(as_of).strftime("%d %b · UTC"),
+                   delta_color="off", delta_arrow="off")
 
-    # Flagged = hot (colour by likelihood, size by unrentable count); renting but
-    # unflagged = dim context; out of service = grey.
+    # Flagged = hot (colour by likelihood, size by unrentable count, a pale ring
+    # so it lifts off the basemap); renting but unflagged = dim context; out of
+    # service = a hollow grey ring.
     share = cf["likelihood"].clip(0.0, 1.0)
     cf["pct"] = (share * 100).round(0).astype(int)
     cf["idle_min"] = cf["idle_minutes"].round(0).astype(int)
-    cf["r"] = (255 * share).astype(int)
-    cf["g"] = (180 * (1 - share)).astype(int)
-    cf["b"] = 70
-    cf["a"] = (70 + 150 * share).astype(int)
+    cf[["r", "g", "b"]] = ui.heat_columns(share)
+    cf["a"] = 215
+    cf[["lr", "lg", "lb", "la"]] = [234, 237, 232, 235]
     cf["radius"] = 24 + 28 * cf["broken_estimate"].clip(upper=8)
     dim = (~out_of_service) & (~flagged)
-    cf.loc[dim, ["r", "g", "b", "a"]] = [86, 112, 104, 55]
+    cf.loc[dim, ["r", "g", "b", "a"]] = [86, 112, 104, 120]
+    cf.loc[dim, ["lr", "lg", "lb", "la"]] = [147, 160, 154, 190]
     cf.loc[dim, "radius"] = 14
-    cf.loc[out_of_service, ["r", "g", "b", "a"]] = [130, 130, 130, 95]
+    cf.loc[out_of_service, ["r", "g", "b", "a"]] = [130, 130, 130, 35]
+    cf.loc[out_of_service, ["lr", "lg", "lb", "la"]] = [147, 160, 154, 210]
     cf.loc[out_of_service, "radius"] = 15
 
     def _tip(row):
@@ -162,6 +168,8 @@ def render_live():
         layers=[pdk.Layer(
             "ScatterplotLayer", data=cf, get_position="[lon, lat]",
             get_fill_color="[r, g, b, a]", get_radius="radius",
+            stroked=True, get_line_color="[lr, lg, lb, la]",
+            line_width_min_pixels=1.5,
             pickable=True, radius_min_pixels=4, radius_max_pixels=44)],
         initial_view_state=pdk.ViewState(
             latitude=float(cf["lat"].mean()), longitude=float(cf["lon"].mean()),
@@ -169,11 +177,35 @@ def render_live():
         tooltip={"text": "{tip}"},
         map_style=None)
     # The focus box is ~1.3 km square; a full-width map stretches it into a thin
-    # strip and the cluster becomes unreadable. Keep the map in a centred,
-    # near-square column and zoom in so the box fills it.
-    _, mid, _ = st.columns([1, 2, 1])
-    with mid:
-        st.pydeck_chart(deck, use_container_width=True, height=620)
+    # strip and the cluster becomes unreadable. Keep the map in a near-square
+    # column and give the rest of the row to the list a dispatcher reads off.
+    map_col, queue_col = st.columns(2, gap="large")
+    with map_col:
+        st.pydeck_chart(deck, width="stretch", height=520)
+        ui.heat_legend("0 · healthy", "suspect · 1", "suspicion L")
+    with queue_col:
+        if flagged_df.empty:
+            st.markdown("#### Watch list")
+            st.caption("Nothing clears the bar right now. These are the renting "
+                       "stations closest to it — not flagged, not counted.")
+            queue = cf[~out_of_service]
+        else:
+            st.markdown("#### Dispatch queue")
+            st.caption("Flagged stations, most suspect first.")
+            queue = cf[flagged]
+        queue = queue.sort_values("likelihood", ascending=False).head(10)
+        st.dataframe(
+            queue[["station_name", "pct", "broken_estimate"]]
+            .rename(columns={"station_name": "Station", "pct": "Suspicion",
+                             "broken_estimate": "Units"}),
+            width="stretch", hide_index=True,
+            column_config={
+                "Suspicion": ui.bar_column("Suspicion", 100, "%d%%"),
+                "Units": st.column_config.NumberColumn(
+                    "Units", width="small",
+                    help="Estimated unrentable units: a broken bike or a "
+                         "dead dock."),
+            })
     dead_n = int(out_of_service.sum())
     st.caption(
         f"● Hot = flagged ({len(flagged_df)} ≥{confidence:.0%} with a gap held "
@@ -210,15 +242,7 @@ with st.expander("How this is calculated", expanded=True):
     st.markdown("**Blended suspicion** — the dock-gap weight $w$ is the sidebar slider:")
     st.latex(r"L \;=\; w \cdot \text{gap score} \;+\; (1-w)\cdot s "
              r"\qquad\qquad L \in [0,\,1]")
-    st.markdown(
-        '<div style="margin:.1rem 0 .5rem">'
-        '<div style="height:13px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--line);'
-        'background:linear-gradient(90deg, rgb(0,180,70), rgb(128,90,70), rgb(255,0,70))"></div>'
-        '<div style="display:flex;justify-content:space-between;font-family:var(--mono);'
-        'font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);'
-        'margin-top:.35rem"><span>0 · healthy</span><span>colour = likelihood L</span>'
-        '<span>suspect · 1</span></div></div>',
-        unsafe_allow_html=True)
+    ui.heat_legend("0 · healthy", "suspect · 1", "colour = likelihood L")
     st.markdown(
         "**On the map** — a station is **flagged** (hot, colour by likelihood $L$, size by "
         "unrentable units $\\max(g,0)$ — a broken bike *or* a dead dock) only when it is "
