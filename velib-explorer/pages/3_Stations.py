@@ -13,7 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from velib import config, metrics, ui  # noqa: E402
 
 st.set_page_config(page_title="Stations", page_icon="📍", layout="wide")
-st.title("Stations — who fails, and how often")
+ui.apply_theme()
+ui.masthead("Stations", kicker="Who fails",
+            standfirst="Which stations fail, how often, and how reliably they report.")
 
 sources = ui.available_sources()
 if not sources:

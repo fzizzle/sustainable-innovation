@@ -13,7 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from velib import ui  # noqa: E402
 
 st.set_page_config(page_title="Time patterns", page_icon="🕐", layout="wide")
-st.title("Time patterns")
+ui.apply_theme()
+ui.masthead("Time patterns", kicker="When failures happen",
+            standfirst="Empty and full rates by hour of day, weekday and calendar date.")
 
 sources = ui.source_picker("time_sources")
 if not sources:

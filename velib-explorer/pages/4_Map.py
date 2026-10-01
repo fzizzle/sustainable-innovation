@@ -14,7 +14,9 @@ from velib import elevation as elev_mod  # noqa: E402
 from velib import ui  # noqa: E402
 
 st.set_page_config(page_title="Map", page_icon="🗺️", layout="wide")
-st.title("Map — where stations fail")
+ui.apply_theme()
+ui.masthead("Map", kicker="Where failures cluster",
+            standfirst="Where the failures are — and whether height explains them.")
 
 sources = ui.available_sources()
 if not sources:

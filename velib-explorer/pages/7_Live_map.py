@@ -24,7 +24,10 @@ REFRESH_SECONDS = 60   # the Velib GBFS feed refreshes about once a minute
 CITY = "paris"         # the focus box is in Paris; Lyon has no stations here
 
 st.set_page_config(page_title="Live map", page_icon="📍", layout="wide")
-st.title("Live broken-bike map — Les Halles")
+ui.apply_theme()
+ui.masthead("Live broken-bike map", kicker="Les Halles · live",
+            standfirst="Suspicion by colour, likely-broken count by size — "
+            "refreshed every minute from the live Vélib' feed.")
 
 if CITY not in ui.snapshot_cities():
     st.error("No Paris snapshots collected yet. Start the poller:\n\n"
@@ -99,9 +102,9 @@ def render_live():
     cf["g"] = (180 * (1 - share)).astype(int)
     cf["b"] = 70
     cf["a"] = (40 + 180 * share).astype(int)
-    cf["radius"] = 40 + 45 * cf["broken_estimate"].clip(upper=8)
+    cf["radius"] = 24 + 28 * cf["broken_estimate"].clip(upper=8)
     cf.loc[out_of_service, ["r", "g", "b", "a"]] = [130, 130, 130, 110]
-    cf.loc[out_of_service, "radius"] = 35
+    cf.loc[out_of_service, "radius"] = 18
 
     def _tip(row):
         if "not_renting" in (row["flags"] or ""):
@@ -117,16 +120,22 @@ def render_live():
 
     cf["tip"] = cf.apply(_tip, axis=1)
 
-    st.pydeck_chart(pdk.Deck(
+    deck = pdk.Deck(
         layers=[pdk.Layer(
             "ScatterplotLayer", data=cf, get_position="[lon, lat]",
             get_fill_color="[r, g, b, a]", get_radius="radius",
-            pickable=True, radius_min_pixels=5, radius_max_pixels=60)],
+            pickable=True, radius_min_pixels=4, radius_max_pixels=44)],
         initial_view_state=pdk.ViewState(
             latitude=float(cf["lat"].mean()), longitude=float(cf["lon"].mean()),
-            zoom=14, pitch=0),
+            zoom=15.1, pitch=0),
         tooltip={"text": "{tip}"},
-        map_style=None))
+        map_style=None)
+    # The focus box is ~1.3 km square; a full-width map stretches it into a thin
+    # strip and the cluster becomes unreadable. Keep the map in a centred,
+    # near-square column and zoom in so the box fills it.
+    _, mid, _ = st.columns([1, 2, 1])
+    with mid:
+        st.pydeck_chart(deck, use_container_width=True, height=620)
     if dead_n:
         st.caption(f"Grey = {dead_n} station(s) not renting (out of service), "
                    "excluded from the suspicion totals.")

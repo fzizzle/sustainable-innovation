@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from velib import detect, fieldwork, rentals, ui, validate  # noqa: E402
 
 st.set_page_config(page_title="Broken bikes", page_icon="🔧", layout="wide")
-st.title("Broken bikes — the morning round")
+ui.apply_theme()
+ui.masthead("The morning round", kicker="Broken-bike detector",
+            standfirst="Which stations a mechanic should visit — and whether the ranking actually beats guessing.")
 
 cities = ui.snapshot_cities()
 if not cities:

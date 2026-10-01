@@ -6,12 +6,13 @@ from velib import ui
 
 st.set_page_config(page_title="Vélib' Explorer", page_icon="🚲", layout="wide")
 
-st.title("Vélib' Data Explorer")
-st.markdown(
-    "Station availability for the Paris Vélib' network, from three sources with "
-    "very different coverage. Built for the ESILV Sustainable Innovation project "
-    "on bike-sharing maintenance and rebalancing."
-)
+ui.apply_theme()
+
+ui.masthead(
+    "Vélib′ Data Explorer",
+    standfirst="Station availability for the Paris network across three very "
+    "different eras — built for the ESILV Sustainable Innovation project on "
+    "bike-sharing maintenance, and honest about what each source can and cannot say.")
 
 built = ui.available_sources()
 if not built:

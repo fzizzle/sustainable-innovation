@@ -11,7 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from velib import ui  # noqa: E402
 
 st.set_page_config(page_title="Overview", page_icon="📋", layout="wide")
-st.title("Overview — what each dataset covers")
+ui.apply_theme()
+ui.masthead("Overview", kicker="Datasets",
+            standfirst="What each source covers — and, just as important, what it cannot.")
 
 sources = ui.available_sources()
 if not sources:

@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from velib import ui  # noqa: E402
 
 st.set_page_config(page_title="Era comparison", page_icon="⚖️", layout="wide")
-st.title("Era comparison")
+ui.apply_theme()
+ui.masthead("Era comparison", kicker="Then vs now",
+            standfirst="2020-21 lockdown against December 2025 against the live log, on identical metrics.")
 
 st.warning(
     "**These windows are not like for like.** The 2020-21 archive is 134 "

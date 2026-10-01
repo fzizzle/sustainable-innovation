@@ -199,3 +199,186 @@ def load_focus_data(city, focus, freshness):
     """Cached wrapper. `freshness` (snapshot_mtime) is part of the cache key, so
     a new poll reloads; it is otherwise unused inside."""
     return _load_focus_data(city, focus)
+
+
+# --------------------------------------------------------------------------- #
+# Look and feel — the "Nocturne field-monitor" theme.
+#
+# A dark ink-green control room: humanist serif headlines (Fraunces) against
+# instrument-grade monospace numerals (IBM Plex Mono), with one semantic signal
+# carried everywhere — mint = healthy/available/live, amber = caution, red =
+# fault/suspect (the hot end of the broken-bike map). apply_theme() injects the
+# CSS, a sidebar wordmark, and a matching Plotly template; masthead() renders the
+# one consistent page header.
+# --------------------------------------------------------------------------- #
+
+_THEME_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+:root {
+  --ink:    #0E1413;
+  --ink-2:  #141C1A;
+  --ink-3:  #1C2623;
+  --line:   #28332F;
+  --paper:  #EAEDE8;
+  --muted:  #93A09A;
+  --mint:   #40E0A0;
+  --mint-dim:#2B9E73;
+  --amber:  #E7B53F;
+  --red:    #F2614F;
+  --sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --serif: 'Fraunces', Georgia, serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+/* Atmosphere: ink base + two faint mint glows + a fine grain overlay. */
+.stApp {
+  background:
+    radial-gradient(1100px 620px at 12% -8%, rgba(64,224,160,0.07), transparent 60%),
+    radial-gradient(900px 600px at 108% 8%, rgba(64,224,160,0.05), transparent 55%),
+    var(--ink);
+}
+.stApp::before {
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none; opacity:0.035;
+  mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li { font-family: var(--sans); color: var(--paper); }
+[data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li { line-height: 1.6; }
+
+h1,h2,h3,h4 { font-family: var(--serif) !important; font-weight:600; letter-spacing:-.01em; color:var(--paper); }
+h2 { font-size:1.5rem; margin-top:.4rem; }
+h3 { font-size:1.18rem; color:var(--paper); }
+
+[data-testid="stMainBlockContainer"], .block-container { padding-top: 2.4rem; }
+[data-testid="stHeader"] { background: transparent; }
+
+/* Numbers read as instruments. */
+[data-testid="stMetric"] {
+  background: var(--ink-2); border:1px solid var(--line); border-radius:12px;
+  padding: .85rem 1rem .9rem; position:relative; overflow:hidden;
+  animation: vrise .55s ease both;
+}
+[data-testid="stMetric"]::before {
+  content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--mint-dim); opacity:.8;
+}
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p {
+  font-family: var(--mono) !important; font-size:.68rem !important; letter-spacing:.16em;
+  text-transform:uppercase; color:var(--muted) !important;
+}
+[data-testid="stMetricValue"] {
+  font-family: var(--mono) !important; font-weight:600; color:var(--mint);
+  font-variant-numeric: tabular-nums; letter-spacing:-.01em;
+}
+[data-testid="stMetricDelta"], [data-testid="stMetricDelta"] * {
+  font-family: var(--mono) !important; font-size:.76rem !important; color:var(--muted) !important;
+}
+
+/* Sidebar + wordmark. */
+[data-testid="stSidebar"] { background: var(--ink-2); border-right:1px solid var(--line); }
+[data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
+.vbrand { font-family:var(--serif); font-weight:600; font-size:1.35rem; color:var(--paper);
+  line-height:1; letter-spacing:.01em; padding:.1rem 0 1rem; border-bottom:1px solid var(--line); margin-bottom:1rem; }
+.vbrand b { color:var(--mint); }
+.vbrand span { display:block; font-family:var(--mono); font-weight:400; font-size:.62rem;
+  letter-spacing:.3em; text-transform:uppercase; color:var(--muted); margin-top:.45rem; }
+
+/* Masthead. */
+.vmast { margin:.1rem 0 1.5rem; animation: vrise .5s ease both; }
+.vmast-kicker { display:flex; justify-content:space-between; align-items:center;
+  font-family:var(--mono); font-size:.7rem; letter-spacing:.24em; text-transform:uppercase;
+  color:var(--muted); border-bottom:1px solid var(--line); padding-bottom:.55rem; margin-bottom:.8rem; }
+.vmast-live { color:var(--mint); display:inline-flex; align-items:center; gap:.45rem; }
+.vmast-live::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--mint);
+  box-shadow:0 0 0 0 rgba(64,224,160,.6); animation: vpulse 2s infinite; }
+.vmast-title { font-family:var(--serif); font-weight:600; font-size:clamp(1.95rem,3.4vw,3rem);
+  line-height:1.02; letter-spacing:-.015em; color:var(--paper); margin:0; }
+.vmast-standfirst { font-family:var(--serif); font-style:italic; font-weight:400; color:var(--muted);
+  font-size:1.06rem; line-height:1.45; margin:.55rem 0 0; max-width:64ch; }
+
+/* Rules, links, captions, selection. */
+hr, [data-testid="stDivider"] hr { border-color: var(--line); }
+[data-testid="stMarkdownContainer"] a { color:var(--mint); text-decoration-color:rgba(64,224,160,.4);
+  text-underline-offset:3px; }
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
+  color:var(--muted) !important; font-size:.82rem; }
+::selection { background: rgba(64,224,160,.28); }
+
+/* Inputs / expanders / alerts / tables — cohesive dark surfaces. */
+[data-testid="stExpander"] { border:1px solid var(--line); border-radius:12px; background:var(--ink-2); }
+[data-testid="stExpander"] summary { font-family:var(--sans); font-weight:500; }
+[data-testid="stExpander"] summary:hover { color:var(--mint); }
+[data-testid="stDataFrame"] { border:1px solid var(--line); border-radius:12px; }
+[data-testid="stAlert"] { background: var(--ink-2) !important; border:1px solid var(--line);
+  border-left:3px solid var(--mint-dim); border-radius:10px; }
+[data-baseweb="select"] > div, [data-testid="stNumberInput"] input, [data-testid="stTextInput"] input {
+  background: var(--ink-2) !important; border-color: var(--line) !important; font-family:var(--mono); }
+
+/* Buttons. */
+.stButton > button, [data-testid="stDownloadButton"] > button {
+  font-family:var(--mono); font-size:.78rem; letter-spacing:.06em; text-transform:uppercase;
+  background:var(--ink-2); color:var(--paper); border:1px solid var(--line); border-radius:9px;
+  transition:all .15s ease; }
+.stButton > button:hover, [data-testid="stDownloadButton"] > button:hover {
+  border-color:var(--mint); color:var(--mint); }
+
+/* Scrollbar. */
+::-webkit-scrollbar { width:11px; height:11px; }
+::-webkit-scrollbar-track { background: var(--ink); }
+::-webkit-scrollbar-thumb { background: var(--ink-3); border-radius:6px; border:2px solid var(--ink); }
+::-webkit-scrollbar-thumb:hover { background: var(--line); }
+
+@keyframes vrise { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:none; } }
+@keyframes vpulse { 0%{box-shadow:0 0 0 0 rgba(64,224,160,.55);} 70%{box-shadow:0 0 0 7px rgba(64,224,160,0);} 100%{box-shadow:0 0 0 0 rgba(64,224,160,0);} }
+</style>
+"""
+
+_SIDEBAR_BRAND = '<div class="vbrand">Vélib<b>.</b><span>field monitor</span></div>'
+
+
+def _plotly_template():
+    import plotly.graph_objects as go
+    return go.layout.Template(layout=dict(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="IBM Plex Sans, sans-serif", color="#C7CEC8", size=13),
+        title=dict(font=dict(family="Fraunces, serif", color="#EAEDE8", size=20), x=0.01),
+        colorway=["#40E0A0", "#E7B53F", "#F2614F", "#6FB4FF", "#C792EA", "#93A09A"],
+        legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
+        hoverlabel=dict(font=dict(family="IBM Plex Mono, monospace", size=12),
+                        bgcolor="#141C1A", bordercolor="#28332F"),
+        xaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
+                   title=dict(font=dict(size=12, color="#93A09A"))),
+        yaxis=dict(gridcolor="#1F2A26", zerolinecolor="#28332F", linecolor="#28332F",
+                   title=dict(font=dict(size=12, color="#93A09A"))),
+        margin=dict(t=52, r=18, b=46, l=58),
+    ))
+
+
+def apply_theme():
+    """Inject the Nocturne theme: CSS, sidebar wordmark, and the Plotly default
+    template. Call once at the top of every page, right after set_page_config."""
+    import plotly.io as pio
+    if "velib" not in pio.templates:
+        pio.templates["velib"] = _plotly_template()
+    pio.templates.default = "plotly_dark+velib"
+    st.markdown(_THEME_CSS, unsafe_allow_html=True)
+    st.sidebar.markdown(_SIDEBAR_BRAND, unsafe_allow_html=True)
+
+
+def masthead(title, kicker="Vélib′ · field monitor", standfirst=None, live=None):
+    """One consistent page header: a mono kicker (with an optional live pill), a
+    Fraunces title, and an optional italic standfirst. Replaces st.title."""
+    live_html = f'<span class="vmast-live">{live}</span>' if live else ""
+    parts = [
+        '<div class="vmast">',
+        f'<div class="vmast-kicker"><span>{kicker}</span>{live_html}</div>',
+        f'<h1 class="vmast-title">{title}</h1>',
+    ]
+    if standfirst:
+        parts.append(f'<p class="vmast-standfirst">{standfirst}</p>')
+    parts.append('</div>')
+    st.markdown("\n".join(parts), unsafe_allow_html=True)
