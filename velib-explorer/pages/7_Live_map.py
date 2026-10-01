@@ -37,6 +37,17 @@ if CITY not in ui.snapshot_cities():
 weight_gap = st.sidebar.slider(
     "Weight on the dock gap (vs Kaspi staleness)", 0.0, 1.0, 0.5, 0.05,
     key="live_weight")
+confidence = st.sidebar.slider(
+    "Confidence to flag a station", 0.0, 1.0, 0.75, 0.05, format="%.2f",
+    key="live_tau",
+    help="Only stations at least this suspicious are flagged to visit and "
+         "counted. L is a relative suspicion index, not a probability, so this "
+         "is a tuning knob — raise it until the flagged set is worth a trip.")
+min_persist = st.sidebar.number_input(
+    "...and the gap held for at least (polls)", 1, 20, 3, 1, key="live_persist",
+    help="A dock gap must survive this many consecutive polls (~1 min each) "
+         "before a station is flagged, so rebalancing vans and one-off "
+         "mis-reports don't trigger it.")
 follow_live = st.sidebar.checkbox("Follow live (latest poll)", value=True,
                                   key="live_follow")
 st.sidebar.caption(
@@ -70,52 +81,65 @@ def render_live():
         st.info("Nothing to show at this time.")
         return
 
-    # A station that is not renting is out of service: its dock gap is far more
-    # likely dead docks than broken bikes, and its "staleness" is just emptiness,
-    # not evidence. Separate it out, grey it on the map, and keep it out of the
-    # suspicion totals — mirroring rank_stations, which drops such stations too.
+    # Out of service (not renting): the dock gap is near-certainly dead docks and
+    # the staleness is just emptiness, not evidence. Greyed, and never flagged.
     out_of_service = cf["flags"].fillna("").str.contains("not_renting")
-    live = cf[~out_of_service]
-    dead_n = int(out_of_service.sum())
 
-    total_unrentable = int(live["broken_estimate"].sum())
+    # Flag only what is actionable: renting, confident enough (likelihood >= the
+    # confidence bar), and persistent (a gap held for >= min_persist polls, so a
+    # rebalancing van or a one-poll blip does not count).
+    flagged = ((~out_of_service)
+               & (cf["likelihood"] >= confidence)
+               & (cf["persistence"] >= min_persist))
+    cf["is_flagged"] = flagged
+    flagged_df = cf[flagged]
+
+    # Honest headline: discount each station by its own confidence, so a
+    # 64%-likely gap of 4 counts as ~2.6 expected broken units, not 4.
+    expected_broken = int(round(
+        (flagged_df["likelihood"] * flagged_df["broken_estimate"]).sum()))
+
     cols = st.columns(4)
-    cols[0].metric("Stations renting", f"{len(live)}",
-                   f"{dead_n} out of service" if dead_n else None,
+    cols[0].metric("Flagged to visit", f"{len(flagged_df)}",
+                   f"≥{confidence:.0%} · held ≥{int(min_persist)} polls",
                    delta_color="off")
-    cols[1].metric("Est. unrentable units (bike or dock)", f"{total_unrentable}")
-    if not live.empty:
-        worst = live.loc[live["likelihood"].idxmax()]
-        cols[2].metric("Most-suspect station", f"{worst['likelihood']:.0%}",
+    cols[1].metric("Expected broken units", f"{expected_broken}")
+    if not flagged_df.empty:
+        worst = flagged_df.loc[flagged_df["likelihood"].idxmax()]
+        cols[2].metric("Top suspect", f"{worst['likelihood']:.0%}",
                        worst["station_name"], delta_color="off")
     else:
-        cols[2].metric("Most-suspect station", "—", "no renting stations",
-                       delta_color="off")
+        cols[2].metric("Top suspect", "—", "none above the bar", delta_color="off")
     cols[3].metric("As of", pd.Timestamp(as_of).strftime("%d %b %H:%M UTC"))
 
-    # Colour: faint green (unsuspicious) -> hot red (suspect), by likelihood.
-    # Size: the estimated unrentable-unit count. Out-of-service stations are grey.
+    # Flagged = hot (colour by likelihood, size by unrentable count); renting but
+    # unflagged = dim context; out of service = grey.
     share = cf["likelihood"].clip(0.0, 1.0)
     cf["pct"] = (share * 100).round(0).astype(int)
     cf["idle_min"] = cf["idle_minutes"].round(0).astype(int)
     cf["r"] = (255 * share).astype(int)
     cf["g"] = (180 * (1 - share)).astype(int)
     cf["b"] = 70
-    cf["a"] = (40 + 180 * share).astype(int)
+    cf["a"] = (70 + 150 * share).astype(int)
     cf["radius"] = 24 + 28 * cf["broken_estimate"].clip(upper=8)
-    cf.loc[out_of_service, ["r", "g", "b", "a"]] = [130, 130, 130, 110]
-    cf.loc[out_of_service, "radius"] = 18
+    dim = (~out_of_service) & (~flagged)
+    cf.loc[dim, ["r", "g", "b", "a"]] = [86, 112, 104, 55]
+    cf.loc[dim, "radius"] = 14
+    cf.loc[out_of_service, ["r", "g", "b", "a"]] = [130, 130, 130, 95]
+    cf.loc[out_of_service, "radius"] = 15
 
     def _tip(row):
         if "not_renting" in (row["flags"] or ""):
             return (f"{row['station_name']}\nOUT OF SERVICE (not renting)\n"
                     f"~{row['broken_estimate']} unrentable docks\n"
                     f"{row['bikes']} bikes / {row['capacity']} docks")
+        head = "● FLAGGED" if row["is_flagged"] else "· below the bar"
         extra = f"\n⚑ {row['flags']}" if row["flags"] else ""
-        return (f"{row['station_name']}\nsuspicion {row['pct']}%\n"
+        return (f"{row['station_name']}  [{head}]\nsuspicion {row['pct']}%\n"
                 f"~{row['broken_estimate']} unrentable (broken bike or dock)\n"
-                f"idle {row['idle_min']} min · turnover ≈{row['rate_per_hour']:.1f}/hr\n"
-                f"→ ≈{row['expected_rentals']:.1f} rentals expected in that gap, 0 seen\n"
+                f"held {int(row['persistence'])} polls · idle {row['idle_min']} min\n"
+                f"turnover ≈{row['rate_per_hour']:.1f}/hr → "
+                f"≈{row['expected_rentals']:.1f} expected, 0 seen\n"
                 f"{row['bikes']} bikes / {row['capacity']} docks{extra}")
 
     cf["tip"] = cf.apply(_tip, axis=1)
@@ -136,9 +160,11 @@ def render_live():
     _, mid, _ = st.columns([1, 2, 1])
     with mid:
         st.pydeck_chart(deck, use_container_width=True, height=620)
-    if dead_n:
-        st.caption(f"Grey = {dead_n} station(s) not renting (out of service), "
-                   "excluded from the suspicion totals.")
+    dead_n = int(out_of_service.sum())
+    st.caption(
+        f"● Hot = flagged ({len(flagged_df)} ≥{confidence:.0%} with a gap held "
+        f"≥{int(min_persist)} polls, sized by unrentable units). · Dim = renting "
+        f"but below the bar. Grey = {dead_n} out of service.")
 
 
 render_live()
