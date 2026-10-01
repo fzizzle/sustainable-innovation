@@ -92,3 +92,10 @@ class Region(NamedTuple):
 # set and is never clipped. Set REGION = None to collect the whole metropole.
 REGION = Region("central-paris", min_lat=48.845, max_lat=48.875,
                 min_lon=2.320, max_lon=2.400)
+
+# Proof-of-concept focus for the live broken-bike map: the Les Halles / Chatelet
+# / Sentier cluster, the densest, highest-churn corner of the collected network
+# (45 of the ~292 stations). The poller still collects the whole REGION; this
+# only narrows what the live map draws. Move the box to relocate the POC.
+LIVE_FOCUS = Region("les-halles", min_lat=48.860, max_lat=48.872,
+                    min_lon=2.338, max_lon=2.356)

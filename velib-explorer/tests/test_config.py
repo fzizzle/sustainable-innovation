@@ -61,3 +61,15 @@ def test_default_region_is_the_central_paris_core():
     assert bool(r.contains(48.85165, 2.33081))
     assert not r.contains(48.86598, 2.27572)
     assert not r.contains(48.79892, 2.45375)
+
+
+def test_live_focus_is_a_region_inside_the_study_area():
+    f = config.LIVE_FOCUS
+    assert isinstance(f, config.Region)
+    # Les Halles / Chatelet cluster
+    assert bool(f.contains(48.8636, 2.3426))   # Les Halles - Saint-Eustache
+    assert not f.contains(48.845, 2.33)         # south edge of the study area
+    # the focus box is wholly inside the collection region
+    r = config.REGION
+    assert r.min_lat <= f.min_lat and f.max_lat <= r.max_lat
+    assert r.min_lon <= f.min_lon and f.max_lon <= r.max_lon
