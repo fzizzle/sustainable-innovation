@@ -1,6 +1,7 @@
 """Paths and the one schema every loader must produce."""
 
 from pathlib import Path
+from typing import NamedTuple
 
 import pyarrow as pa
 
@@ -61,3 +62,33 @@ def source_parquet(source: str) -> Path:
 def agg_path(kind: str, source: str) -> Path:
     """kind is one of 'timeline', 'hourly', 'station'."""
     return DATA_DIR / f"agg_{kind}_{source}.parquet"
+
+
+class Region(NamedTuple):
+    """An inclusive lat/lon bounding box, and the operations that clip to it."""
+
+    name: str
+    min_lat: float
+    max_lat: float
+    min_lon: float
+    max_lon: float
+
+    def contains(self, lat, lon):
+        """Membership test. Works on scalars (-> bool) and pandas Series
+        (-> boolean Series), so it drives both a single check and a vectorised
+        clip. NaN coordinates compare False and so are excluded."""
+        return ((lat >= self.min_lat) & (lat <= self.max_lat)
+                & (lon >= self.min_lon) & (lon <= self.max_lon))
+
+    def clip(self, frame, lat="lat", lon="lon"):
+        """Return only the rows of `frame` whose (lat, lon) fall inside the box."""
+        return frame[self.contains(frame[lat], frame[lon])]
+
+
+# The study area. Every Paris source (live detector + all three explorer sources)
+# is clipped to this box to keep the data manageable; it covers the dense,
+# highest-traffic core of Paris (roughly arrondissements 1-11: Chatelet, Marais,
+# Republique, Bastille, the big rail stations). Lyon is the detector's validation
+# set and is never clipped. Set REGION = None to collect the whole metropole.
+REGION = Region("central-paris", min_lat=48.845, max_lat=48.875,
+                min_lon=2.320, max_lon=2.400)

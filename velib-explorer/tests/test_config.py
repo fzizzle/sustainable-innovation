@@ -1,3 +1,4 @@
+import pandas as pd
 import pyarrow as pa
 
 from velib import config
@@ -32,3 +33,31 @@ def test_generated_paths_are_under_data_dir():
     assert config.source_parquet("live").parent == config.DATA_DIR
     assert config.agg_path("station", "live").parent == config.DATA_DIR
     assert config.agg_path("station", "live").name == "agg_station_live.parquet"
+
+
+def test_region_contains_is_an_inclusive_box():
+    r = config.Region("test", min_lat=48.0, max_lat=49.0, min_lon=2.0, max_lon=3.0)
+    assert r.contains(48.5, 2.5) is True or bool(r.contains(48.5, 2.5))
+    assert not r.contains(47.9, 2.5)   # south of the box
+    assert not r.contains(48.5, 3.1)   # east of the box
+    assert bool(r.contains(48.0, 2.0)) and bool(r.contains(49.0, 3.0))  # edges included
+
+
+def test_region_clip_drops_rows_outside_and_nan_coords():
+    r = config.Region("test", min_lat=48.0, max_lat=49.0, min_lon=2.0, max_lon=3.0)
+    frame = pd.DataFrame({
+        "lat": [48.5, 47.0, 48.5, float("nan")],
+        "lon": [2.5, 2.5, 3.5, 2.5],
+        "tag": ["in", "south", "east", "nan"],
+    })
+    kept = r.clip(frame)
+    assert kept["tag"].tolist() == ["in"]
+
+
+def test_default_region_is_the_central_paris_core():
+    r = config.REGION
+    assert r is not None
+    # Saint-Sulpice is inside; Benjamin Godard (west) and Hopital Mondor (south) are not.
+    assert bool(r.contains(48.85165, 2.33081))
+    assert not r.contains(48.86598, 2.27572)
+    assert not r.contains(48.79892, 2.45375)
