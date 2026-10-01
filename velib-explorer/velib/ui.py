@@ -159,3 +159,43 @@ def snapshot_cities():
         return []
     return sorted(p.name for p in directory.iterdir()
                   if p.is_dir() and any(p.glob("*.parquet")))
+
+
+def snapshot_mtime(city):
+    """Freshness token: the newest snapshot-file mtime for a city, or 0.0.
+
+    Passed into load_focus_data as a cache key so that a new poll (a rewritten
+    day file) invalidates the cached load without any manual cache clearing.
+    """
+    from velib import poller
+    directory = poller.SNAPSHOT_DIR / city
+    if not directory.is_dir():
+        return 0.0
+    return max((f.stat().st_mtime for f in directory.glob("*.parquet")),
+               default=0.0)
+
+
+def _load_focus_data(city, focus):
+    """Snapshots clipped to the focus box, plus inferred events and demand rates.
+
+    `focus` is a (min_lat, max_lat, min_lon, max_lon) tuple. Inferring events and
+    rates on the clipped subset (not the whole city) keeps the live map cheap
+    enough to recompute on every scrub and refresh.
+    """
+    from velib import config, demand, poller, rentals
+    snapshots = poller.load_snapshots(city)
+    if not snapshots.empty:
+        region = config.Region("focus", *focus)
+        snapshots = region.clip(snapshots).reset_index(drop=True)
+    if snapshots.empty:
+        return snapshots, rentals.infer_events(snapshots), {}
+    events = rentals.infer_events(snapshots)
+    rates = demand.rate_lookup(demand.estimate_rates(events))
+    return snapshots, events, rates
+
+
+@st.cache_data(show_spinner=False)
+def load_focus_data(city, focus, freshness):
+    """Cached wrapper. `freshness` (snapshot_mtime) is part of the cache key, so
+    a new poll reloads; it is otherwise unused inside."""
+    return _load_focus_data(city, focus)
