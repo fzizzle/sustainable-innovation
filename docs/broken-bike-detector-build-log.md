@@ -191,3 +191,19 @@ uses an `as_of` cut-off; auto-refresh is `st.fragment(run_every=60)` with an
 mtime freshness token (`ui.snapshot_mtime`). Poller cadence raised 120 s → 60 s
 — the feed refreshes ~1/min and timestamps are minute-truncated, so that is the
 fastest useful rate.
+
+## 2026-10-01 — live map as a decision tool
+
+Reworked the live map from a browse-everything gradient into a dispatch tool.
+A station is flagged only when renting, above a sidebar **confidence** bar
+(`likelihood ≥ τ`, default 0.75), and **persistent** — a new
+`detect.gap_persistence` counts consecutive recent polls carrying a dock gap, and
+`certainty_frame` now exposes it as `persistence`; flagging requires `≥ K` polls
+(default 3) so rebalancing vans and one-poll mis-reports don't trigger. The
+headline is **expected broken units** `Σ L·max(g,0)` over the flagged set, which
+discounts each station by its own confidence instead of summing raw gaps.
+Unflagged renting stations are dimmed to context; out-of-service stay grey. The
+methodology panel now cites staleness (Kaspi–Raviv–Tzur 2016, Omega 65:10–16;
+Poisson/exponential), turnover (empirical-Bayes shrinkage) and validation
+(precision@k) with Wikipedia/DOI links. τ remains a tuning knob, not a
+probability — L is still uncalibrated and unvalidated on Paris.

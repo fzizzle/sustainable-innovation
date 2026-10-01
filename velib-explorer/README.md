@@ -120,6 +120,16 @@ the 50/50 blend is weaker, and staleness alone has not beaten chance yet.
 Staleness has not had enough hours of data for a fair test, not been
 disproven. See `../docs/validation-log.md` for the numbers and the caveats.
 
+The live map is a **dispatch tool**, not a browser: a station is **flagged** only
+when it is renting, its likelihood clears the sidebar **confidence** bar (default
+0.75), and its dock gap has **persisted** for at least K consecutive polls
+(default 3 ≈ 3 min, so rebalancing vans and one-poll blips don't trigger it).
+The headline is **expected broken units** `Σ L·max(g,0)` over the flagged set,
+which discounts each station by its own confidence rather than summing raw gaps.
+Unflagged stations are dimmed to context. The methodology panel cites the
+staleness (Kaspi–Raviv–Tzur 2016; Poisson/exponential), turnover (empirical-Bayes
+shrinkage) and validation (precision@k) methods with links.
+
 **Do not trust `last_reported`.** In both feeds it is a per-station hardware
 heartbeat that lags the data badly — it advances for 0-3 stations a minute while
 bike counts change for hundreds. The availability numbers are genuinely live at
