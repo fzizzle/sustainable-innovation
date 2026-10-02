@@ -643,3 +643,75 @@ def test_the_live_log_is_the_default_dataset_when_it_is_built():
     assert ui.default_source_index(["archive2021", "live"]) == 1
     assert ui.default_source_index(["archive2021", "kaggle2025"]) == 0
     assert ui.default_source_index([]) == 0
+
+
+def test_spans_are_written_the_way_people_say_them():
+    assert [ui.span(m) for m in (0, 48, 89, 90, 395, 2879, 2880, 3075)] == [
+        "0 min", "48 min", "89 min", "1 h 30", "6 h 35", "47 h 59", "2 d 0 h", "2 d 3 h"]
+
+
+def _station_day_with_silence():
+    from velib import history
+    slots, moves = _station_day()
+    silence = pd.DataFrame({
+        "state": [history.SLOT_MECHANICAL, history.SLOT_FREE, history.SLOT_EBIKE,
+                  history.SLOT_UNACCOUNTED, history.SLOT_FREE, history.SLOT_FREE],
+        "since": pd.to_datetime(["2026-09-30T20:00Z"] + ["2026-10-01T08:00Z"] * 5),
+        "minutes": [722, 1, 2, 2, 2, 2],
+        "open_ended": [True, False, False, False, False, False],
+        "passed_over": [40, 0, 1, 0, 0, 0],
+        "p_taken": [0.97, float("nan"), 0.25, float("nan"), float("nan"), float("nan")],
+    }, index=pd.RangeIndex(1, 7, name="slot"), columns=list(history.SILENCE_COLUMNS))
+    return slots, moves, silence
+
+
+def test_the_chart_draws_each_docks_silence_beside_its_row():
+    slots, moves, silence = _station_day_with_silence()
+    fig = ui.station_day_figure(slots, moves, silence=silence)
+    bars = [t for t in fig.data if t.type == "bar" and t.orientation == "h"]
+    assert len(bars) == 1
+    quiet = bars[0]
+    assert list(quiet.y) == [1, 3, 4]                       # free docks get no bar
+    assert list(quiet.x) == [pytest.approx(722 / 60), pytest.approx(2 / 60),
+                             pytest.approx(2 / 60)]
+    assert quiet.yaxis == fig.data[0].yaxis or fig.layout.yaxis2.matches == "y"
+    assert "silent 12 h 02+" in quiet.customdata[0]         # still going at the first poll
+    assert "passed over by 40 rentals" in quiet.customdata[0]
+    assert "97% chance a working bike would have gone" in quiet.customdata[0]
+    assert "passed over" not in quiet.customdata[2]         # an unaccounted dock
+
+
+def test_silence_bars_run_from_calm_to_fault_with_the_odds():
+    slots, moves, silence = _station_day_with_silence()
+    quiet = [t for t in ui.station_day_figure(slots, moves, silence=silence).data
+             if t.type == "bar" and t.orientation == "h"][0]
+    active = ui.theme()
+    hot = ui.heat_columns(pd.Series([0.97])).iloc[0].tolist()
+    assert quiet.marker.color[0] == "rgb({},{},{})".format(*hot)
+    assert quiet.marker.color[2] == active.caution          # unaccounted, not flagged
+
+
+def test_without_silence_the_chart_is_as_it_was():
+    fig = ui.station_day_figure(*_station_day())
+    assert not [t for t in fig.data if t.type == "bar" and t.orientation == "h"]
+
+
+def test_a_spell_from_an_earlier_day_is_dated():
+    yesterday = pd.Timestamp("2026-09-30T17:03Z")
+    now = pd.Timestamp("2026-10-01T08:02Z")
+    assert ui.flag_labels({4: yesterday}, None, now) == [
+        (4, "◀ flagged since 30 Sep 17:03")]
+    assert ui.flag_labels({4: yesterday}, yesterday, now) == [
+        (4, "◀ flagged since at least 30 Sep 17:03")]
+    assert ui.flag_labels({4: pd.Timestamp("2026-10-01T07:00Z")}, None, now) == [
+        (4, "◀ flagged since 07:00")]
+
+
+def test_the_silence_card_says_how_long_a_bike_may_have_sat():
+    why = ui.flag_reasons(_why_row(), 0.5, 0.75, 3, longest=(395, False))
+    html = ui.flag_reasons_html(why, "#F0685C")
+    assert "longest a bike may have sat: 6 h 35" in html
+    open_ended = ui.flag_reasons(_why_row(), 0.5, 0.75, 3, longest=(4000, True))
+    assert "longest a bike may have sat: 2 d 18 h+" in ui.flag_reasons_html(
+        open_ended, "#F0685C")
+    assert "may have sat" not in ui.flag_reasons_html(_why(), "#F0685C")

@@ -23,18 +23,19 @@ def _day_start(as_of):
     return pd.Timestamp(as_of).normalize()
 
 
-def dock_history(snapshots, station_id, as_of):
+def dock_history(snapshots, station_id, as_of, start=None):
     """
-    The state of one station's docks at every poll of as_of's UTC day, up to
-    as_of. mechanical + ebike + free + unaccounted is the capacity, except where
-    the feed reports more bikes and free docks than it has docks; there
-    unaccounted is 0 rather than negative.
+    The state of one station's docks at every poll from `start` (by default the
+    beginning of as_of's UTC day) up to as_of. mechanical + ebike + free +
+    unaccounted is the capacity, except where the feed reports more bikes and
+    free docks than it has docks; there unaccounted is 0 rather than negative.
     """
     if snapshots.empty:
         return pd.DataFrame(columns=list(DOCK_COLUMNS))
     as_of = pd.Timestamp(as_of)
+    start = _day_start(as_of) if start is None else pd.Timestamp(start)
     day = snapshots[(snapshots["station_id"] == station_id)
-                    & (snapshots["ts"] >= _day_start(as_of))
+                    & (snapshots["ts"] >= start)
                     & (snapshots["ts"] <= as_of)].sort_values("ts")
     bikes = day["bikes"].astype("Float64").fillna(0)
     # The split is occasionally missing; the total is not. Whatever is not known
@@ -188,3 +189,71 @@ def unaccounted_since(slots):
         spell = row if other.empty else row.loc[row.index > other.index[-1]]
         since[slot] = spell.index[0]
     return since
+
+
+# --------------------------------------------------------------------------- #
+# Silence, dock by dock.
+#
+# The detector's staleness asks of a whole station: given how often it rents,
+# how surprising is it that nothing has been rented for this long? The same
+# question can be put to one dock: this bike has sat here since some moment,
+# and in that time riders took other bikes from the station. Had it been a
+# working bike, any of those riders might have taken it instead.
+#
+# If a rider picks at random among the b bikes on offer, a given bike is passed
+# over with probability (b - 1) / b; across an interval that saw r rentals from
+# b bikes, (b - r) / b. Multiplying over every interval since the bike arrived
+# gives the chance a working bike would still be sitting there, and one minus
+# that is the dock's own staleness: the chance it would have gone by now.
+#
+# Two honest limits. It leans on the slot model, which keeps the longest-seated
+# bikes seated, so both the silence and the odds are the most the counts allow,
+# not a measurement of one physical bike. And riders do not pick at random:
+# mechanical and electric bikes are pooled here, and a bike nobody wants for a
+# visible reason is passed over without being broken in any way the feed sees.
+# --------------------------------------------------------------------------- #
+
+SILENCE_COLUMNS = ("state", "since", "minutes", "open_ended", "passed_over",
+                   "p_taken")
+
+
+def slot_silence(slots, events, station_id):
+    """
+    Per dock slot, as of the last poll in `slots`: what it holds (state), since
+    when without a break (since, minutes), whether that spell was already under
+    way at the first poll (open_ended, so the true silence is longer), and for a
+    slot holding a bike how many rentals passed it over and the chance a working
+    bike would have been taken by now (passed_over, p_taken; p_taken is missing
+    for a slot that holds no bike). Breaks in collection do not end a spell.
+    """
+    empty = pd.DataFrame(columns=list(SILENCE_COLUMNS),
+                         index=pd.RangeIndex(0, name="slot"))
+    if slots.empty:
+        return empty
+    polled = slots.loc[:, (slots != SLOT_NONE).any(axis=0)]
+    if polled.empty:
+        return empty
+    first, last = polled.columns[0], polled.columns[-1]
+    clean = events[(events["station_id"] == station_id)
+                   & (events["kind"] == rentals.KIND_CLEAN)
+                   & (events["bikes_start"] > 0)]
+    rows = {}
+    for slot, row in polled.iterrows():
+        state = row.iloc[-1]
+        if state == SLOT_NONE:
+            continue
+        changed = row[row != state]
+        since = first if changed.empty else row.index[row.index > changed.index[-1]][0]
+        passed, taken = 0, float("nan")
+        if state in (SLOT_MECHANICAL, SLOT_EBIKE):
+            during = clean[(clean["t_start"] >= since) & (clean["t_end"] <= last)]
+            on_offer = during["bikes_start"].astype(float)
+            rented = during["rentals"].astype(float).clip(upper=on_offer)
+            passed = int(rented.sum())
+            taken = 1.0 - float(((on_offer - rented) / on_offer).prod())
+        rows[slot] = (int(state), since,
+                      int(round((last - since).total_seconds() / 60)),
+                      bool(since == first), passed, taken)
+    out = pd.DataFrame.from_dict(rows, orient="index", columns=list(SILENCE_COLUMNS))
+    out.index.name = "slot"
+    return out

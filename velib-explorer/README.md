@@ -256,6 +256,16 @@ lasted, and labelled at the end of their row with when it began
 (`history.unaccounted_since`). Earlier spells that closed stay amber. A station
 that is not flagged shows no red.
 
+Beside each row is that dock's **silence**: how long it has held what it holds,
+traced back up to three days (`history.slot_silence`). For a dock holding a bike
+the bar is coloured by the chance a working bike would have been rented in that
+time: every rental made while it sat passed it over, and a rider choosing at
+random among `b` bikes passes a given one over with probability `(b − 1) / b`.
+This is the station's staleness put to one dock, computed from the rentals
+actually seen rather than from a rate. It inherits the slot model's limit — the
+longest-seated bikes are the ones kept seated, so the silence is the most the
+counts allow — and it pools mechanical and electric bikes.
+
 Between the header and the chart the panel says **why** the station is, or is
 not, flagged — the rule's own arithmetic (`ui.flag_reasons`), as three cards:
 the docks as they stand now, one square each, with the unaccounted ones picked

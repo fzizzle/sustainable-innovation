@@ -64,6 +64,9 @@ FOCUS = (config.LIVE_FOCUS.min_lat, config.LIVE_FOCUS.max_lat,
          config.LIVE_FOCUS.min_lon, config.LIVE_FOCUS.max_lon)
 
 MAP_KEY = "live_map"       # Streamlit keeps the map's selection under this key
+# How far back a dock's silence is traced. The chart shows today; a bike that
+# has sat since before then is reported as silent for at least this long.
+SILENCE_WINDOW_DAYS = 3
 LAYER_ID = "stations"
 
 
@@ -79,12 +82,25 @@ def selected_station():
 
 def render_station_day(station, snaps, events, as_of):
     """The panel for the clicked station: where its docks were through the day."""
-    docks = history.dock_history(snaps, station["station_id"], as_of)
+    as_of = pd.Timestamp(as_of)
+    today = as_of.normalize()
+    # The slots are laid out over the last few days so that a dock's silence and
+    # a flagged dock's spell do not restart at midnight; the chart shows today.
+    traced = history.dock_history(
+        snaps, station["station_id"], as_of,
+        start=today - pd.Timedelta(days=SILENCE_WINDOW_DAYS - 1))
+    docks = traced[traced["ts"] >= today]
     moves = history.activity(events, station["station_id"], as_of)
     if docks.empty:
         st.info(f"No polls for {station['station_name']} on this day yet.")
         return
-    slots = history.slot_history(docks)
+    traced_slots = history.slot_history(traced)
+    slots = traced_slots.loc[:, traced_slots.columns >= today]
+    first_poll = traced_slots.columns[0]
+    silence = history.slot_silence(traced_slots, events, station["station_id"])
+    seated = silence[silence["p_taken"].notna()].sort_values("minutes")
+    longest = (None if seated.empty else
+               (int(seated["minutes"].iloc[-1]), bool(seated["open_ended"].iloc[-1])))
     now = docks.iloc[-1]
     window = (f"{int(now['capacity'])} docks · {docks['ts'].iloc[0]:%d %b %H:%M}"
               f"–{docks['ts'].iloc[-1]:%H:%M} UTC · {len(docks)} polls")
@@ -100,13 +116,14 @@ def render_station_day(station, snaps, events, as_of):
              ("Sat all day, at most", history.sat_all_day(slots))]),
             unsafe_allow_html=True)
         # On a flagged station, its unaccounted docks are the flagged ones.
-        flagged_since = (history.unaccounted_since(slots)
+        flagged_since = (history.unaccounted_since(traced_slots)
                          if station["is_flagged"] else None)
         st.markdown(ui.flag_reasons_html(
             ui.flag_reasons(station, weight_gap, confidence, min_persist,
-                            flagged_since, slots.columns[0]),
+                            flagged_since, first_poll, as_of, longest),
             station["tip_color"]), unsafe_allow_html=True)
-        ui.chart(ui.station_day_figure(slots, moves, flagged_since))
+        ui.chart(ui.station_day_figure(slots, moves, flagged_since,
+                                       silence=silence, first_poll=first_poll))
         uncounted = int(moves["uncounted"].sum())
         with st.popover("How to read this"):
             st.markdown(
@@ -118,6 +135,11 @@ def render_station_day(station, snaps, events, as_of):
                 "could have sat untouched.\n"
                 "- **Red** is a flagged dock, for as long as it has been "
                 f"{ui.UNACCOUNTED_LABEL}.\n"
+                "- **The bar beside a row** is that dock's silence: how long it "
+                "has held what it holds, traced back up to "
+                f"{SILENCE_WINDOW_DAYS} days. For a bike its colour is the chance "
+                "a working one would have been rented in that time, given the "
+                "rentals that passed it over.\n"
                 "- Rentals and returns are a floor: one of each inside the same "
                 f"minute cancel out. {uncounted} ambiguous poll intervals today "
                 "(a van, a capacity change, not renting) count nothing.")

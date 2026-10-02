@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
+import pytest
 
 from velib import feeds, history, rentals
 
@@ -218,3 +219,79 @@ def test_unaccounted_since_runs_through_a_break_in_collection():
     assert list(history.unaccounted_since(slots).values()) == [pd.Timestamp(T0)]
     assert history.unaccounted_since(history.slot_history(
         history.dock_history(frame([]), "1", T0))) == {}
+
+
+def _silence(rows, as_of_min=600):
+    snaps = frame(rows)
+    as_of = T0 + timedelta(minutes=as_of_min)
+    slots = history.slot_history(history.dock_history(snaps, "1", as_of))
+    return history.slot_silence(slots, rentals.infer_events(snaps), "1")
+
+
+def test_each_docks_silence_is_how_long_it_has_held_what_it_holds():
+    """Two bikes from 08:00. A third arrives at 08:10 and is still there at
+    08:30: it has been silent 20 minutes, the first two 30."""
+    quiet = _silence([snap(0, 2, 0, 4, capacity=6), snap(10, 3, 0, 3, capacity=6),
+                      snap(30, 3, 0, 3, capacity=6)])
+    assert list(quiet.columns) == list(history.SILENCE_COLUMNS)
+    assert quiet.loc[[1, 2, 3], "minutes"].tolist() == [30, 30, 20]
+    assert quiet.loc[[1, 2, 3], "state"].tolist() == [M, M, M]
+    assert quiet.loc[3, "since"] == pd.Timestamp(T0 + timedelta(minutes=10))
+
+
+def test_a_spell_already_under_way_at_the_first_poll_is_open_ended():
+    quiet = _silence([snap(0, 2, 0, 4, capacity=6), snap(10, 3, 0, 3, capacity=6),
+                      snap(30, 3, 0, 3, capacity=6)])
+    assert quiet.loc[[1, 2, 3], "open_ended"].tolist() == [True, True, False]
+
+
+def test_a_bike_is_passed_over_by_every_rental_made_while_it_sat():
+    """Four bikes; two are rented one after the other and two stay. Each stayer
+    was passed over twice. A working bike survives the first pick with 3/4 and
+    the second with 2/3, so it would have gone with probability 1 - 1/2."""
+    quiet = _silence([snap(0, 4, 0, 2, capacity=6), snap(1, 3, 0, 3, capacity=6),
+                      snap(2, 2, 0, 4, capacity=6)])
+    stayers = quiet[quiet["state"] == M]
+    assert stayers["passed_over"].tolist() == [2, 2]
+    assert stayers["p_taken"].tolist() == [pytest.approx(0.5)] * 2
+
+
+def test_a_bike_nobody_could_have_passed_over_is_not_suspect():
+    quiet = _silence([snap(0, 2, 0, 4, capacity=6), snap(30, 2, 0, 4, capacity=6)])
+    assert quiet.loc[1, "passed_over"] == 0 and quiet.loc[1, "p_taken"] == 0.0
+
+
+def test_rentals_before_a_bike_arrived_do_not_count_against_it():
+    quiet = _silence([snap(0, 3, 0, 3, capacity=6), snap(1, 2, 0, 4, capacity=6),
+                      snap(2, 3, 0, 3, capacity=6), snap(3, 3, 0, 3, capacity=6)])
+    assert quiet.loc[3, "passed_over"] == 0          # arrived at 08:02
+    assert quiet.loc[1, "passed_over"] == 1
+
+
+def test_empty_and_unaccounted_docks_have_a_silence_but_no_rental_odds():
+    quiet = _silence([snap(0, 2, 0, 3, capacity=6), snap(20, 2, 0, 3, capacity=6)])
+    assert quiet.loc[3, "state"] == U and quiet.loc[3, "minutes"] == 20
+    assert pd.isna(quiet.loc[3, "p_taken"]) and pd.isna(quiet.loc[6, "p_taken"])
+
+
+def test_a_break_in_collection_does_not_end_a_docks_silence():
+    quiet = _silence([snap(0, 2, 0, 4, capacity=6), snap(1, 2, 0, 4, capacity=6),
+                      snap(90, 2, 0, 4, capacity=6)])
+    assert quiet.loc[1, "minutes"] == 90
+
+
+def test_dock_history_can_reach_back_before_today():
+    late = 15 * 60 + 58                                           # 23:58 UTC
+    snaps = frame([snap(late, 2, 0, 4, capacity=6), snap(late + 4, 2, 0, 4, capacity=6)])
+    as_of = T0 + timedelta(minutes=late + 10)
+    assert len(history.dock_history(snaps, "1", as_of)) == 1      # today only
+    both = history.dock_history(snaps, "1", as_of, start=pd.Timestamp(T0))
+    assert len(both) == 2
+    assert history.slot_silence(history.slot_history(both),
+                                rentals.infer_events(snaps), "1").loc[1, "minutes"] == 4
+
+
+def test_silence_of_nothing_is_empty():
+    empty = history.slot_history(history.dock_history(frame([]), "1", T0))
+    quiet = history.slot_silence(empty, rentals.infer_events(frame([])), "1")
+    assert quiet.empty and list(quiet.columns) == list(history.SILENCE_COLUMNS)

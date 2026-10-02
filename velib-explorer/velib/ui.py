@@ -595,14 +595,27 @@ def station_day_header_html(name, status, status_colour, window, stats):
         f'<div class="vstats">{cells}</div></div>')
 
 
-def _since(began, first_poll=None):
+def _since(began, first_poll=None, now=None):
     """"since 17:03", or "since at least 00:00" for a spell already under way at
-    the first poll the panel can see: it began some unknown time before."""
-    return f"since {'at least ' if began == first_poll else ''}{began:%H:%M}"
+    the first poll the panel can see: it began some unknown time before. A spell
+    that began on an earlier day than `now` carries its date."""
+    earlier_day = now is not None and began.date() != now.date()
+    when = f"{began:%d %b %H:%M}" if earlier_day else f"{began:%H:%M}"
+    return f"since {'at least ' if began == first_poll else ''}{when}"
+
+
+def span(minutes):
+    """A length of time the way people say it: 48 min, 6 h 35, 2 d 3 h."""
+    minutes = int(round(minutes))
+    if minutes < 90:
+        return f"{minutes} min"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h {minutes % 60:02d}"
+    return f"{minutes // 1440} d {minutes % 1440 // 60} h"
 
 
 def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=None,
-                 first_poll=None):
+                 first_poll=None, now=None, longest=None):
     """Why the live map did, or did not, flag a station — the rule's own
     arithmetic in plain words, from a certainty_frame row plus the page's
     is_flagged. Returns the title, a list of (label, text, met) checks where met
@@ -649,7 +662,7 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
         began = {}
         for moment in flagged_since.values():
             began[moment] = began.get(moment, 0) + 1
-        spells = [f"{count} {_since(moment, first_poll)}"
+        spells = [f"{count} {_since(moment, first_poll, now)}"
                   for moment, count in sorted(began.items())]
         docks = spells[0].replace(" since", " unaccounted for since", 1)
         docks = " · ".join([docks, *spells[1:]])
@@ -666,6 +679,8 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
         "weight_gap": float(weight_gap), "suspicion": suspicion,
         "confidence": float(confidence),
         "held": held, "min_persist": int(min_persist),
+        # (minutes, open_ended) of the longest-seated bike, from slot_silence.
+        "longest": longest,
     }
     return {"title": title, "checks": checks, "docks": docks, "caveat": caveat,
             "figures": figures}
@@ -714,7 +729,10 @@ def flag_reasons_html(why, colour):
     silence = card(
         "Silence", str(figures["idle_min"]), " min since a rental",
         '<div class="vmeter"><i class="vmeter-silence" '
-        f'style="width:{percent(figures["staleness"])}"></i></div>',
+        f'style="width:{percent(figures["staleness"])}"></i></div>'
+        + ('<div class="vdock-key">longest a bike may have sat: '
+           f'{span(figures["longest"][0])}{"+" if figures["longest"][1] else ""}</div>'
+           if figures.get("longest") else ""),
         f"{figures['expected_rentals']:.1f} expected at "
         f"{figures['rate_per_hour']:.1f}/hr · staleness {figures['staleness']:.2f}")
 
@@ -749,7 +767,7 @@ def flag_reasons_html(why, colour):
 SLOT_FLAGGED = 5        # a display state: an unaccounted dock on a flagged station
 
 
-def flag_labels(flagged_since, first_poll=None):
+def flag_labels(flagged_since, first_poll=None, now=None):
     """(row, text) labels for the flagged docks of history.unaccounted_since.
     Neighbouring slots whose spells began at the same poll share one label,
     centred on the group: the rows are too thin to carry a line of text each."""
@@ -760,12 +778,13 @@ def flag_labels(flagged_since, first_poll=None):
         else:
             groups.append(([slot], began))
     return [(sum(members) / len(members) if len(members) > 1 else members[0],
-             f"◀ flagged {_since(began, first_poll)}" if len(members) == 1 else
-             f"◀ {len(members)} docks flagged {_since(began, first_poll)}")
+             f"◀ flagged {_since(began, first_poll, now)}" if len(members) == 1 else
+             f"◀ {len(members)} docks flagged {_since(began, first_poll, now)}")
             for members, began in groups]
 
 
-def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
+def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10,
+                       silence=None, first_poll=None):
     """One station's day as two aligned charts (history.slot_history and
     history.activity). Above, one row per dock slot, coloured by what the slot
     held at each poll. Below, rentals up and returns down per bucket.
@@ -774,7 +793,13 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     flagged, and nothing otherwise. Each of those docks has its current
     unaccounted spell redrawn in the fault colour and is labelled at the end of
     its row with when the spell began; earlier spells that closed stay as they
-    were."""
+    were.
+
+    silence is history.slot_silence. Given, each occupied dock gets a bar beside
+    its row for how long it has held what it holds, coloured for a bike by the
+    chance a working one would have been rented in that time. first_poll is the
+    first poll that silence and flagged_since could see, when that is earlier
+    than the chart's own first column."""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     active = theme()
@@ -789,6 +814,8 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
               (SLOT_FLAGGED, "Flagged dock", _tint(active.fault, 0.95)))
     names = {code: name for code, name, _ in states}
     flagged_since = flagged_since or {}
+    first_poll = slots.columns[0] if first_poll is None else first_poll
+    now = slots.columns[-1]
     grid = slots.copy()
     for slot, began in flagged_since.items():
         spell = (grid.columns >= began) & (grid.loc[slot] == history.SLOT_UNACCOUNTED)
@@ -798,7 +825,7 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     for slot, began in flagged_since.items():
         cells.loc[slot] = cells.loc[slot].replace(
             "Flagged dock",
-            f"Flagged dock · unaccounted for {_since(began, slots.columns[0])}")
+            f"Flagged dock · unaccounted for {_since(began, first_poll, now)}")
     # A stepped colour scale: state k owns the band k/6 .. (k+1)/6, and with the
     # z range set half a step wide of the codes each code lands mid-band.
     scale = [[edge / len(states), colour] for code, _, colour in states
@@ -809,9 +836,17 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     strip = min(max(12 * len(slots), 170), 680)
     bars, between = 110, 64
     plot = strip + bars + between
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
-                        row_heights=[strip, bars],
-                        vertical_spacing=between / plot)
+    beside = silence is not None and not silence.empty
+    if beside:
+        fig = make_subplots(
+            rows=2, cols=2, shared_xaxes="columns", shared_yaxes=True,
+            row_heights=[strip, bars], column_widths=[0.86, 0.14],
+            vertical_spacing=between / plot, horizontal_spacing=0.012,
+            specs=[[{}, {}], [{}, None]])
+    else:
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                            row_heights=[strip, bars],
+                            vertical_spacing=between / plot)
     # Each cell runs from its own poll to the next, so the x values are edges:
     # one more than there are columns.
     edges = [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)]
@@ -831,6 +866,26 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
             x=[None], y=[None], mode="markers", name=name,
             marker=dict(symbol="square", size=11, color=colour,
                         line=dict(width=1, color=active.line))), row=1, col=1)
+    if beside:
+        # Free docks are left out: an empty dock has nothing to be silent about.
+        quiet = silence[silence["state"] != history.SLOT_FREE]
+        odds = heat_columns(quiet["p_taken"])
+        colours, notes = [], []
+        for slot, dock in quiet.iterrows():
+            note = (f"slot {slot} · {names[dock['state']]} · silent "
+                    f"{span(dock['minutes'])}{'+' if dock['open_ended'] else ''}")
+            if pd.notna(dock["p_taken"]):
+                colours.append("rgb({},{},{})".format(*odds.loc[slot]))
+                note += (f" · passed over by {int(dock['passed_over'])} rentals · "
+                         f"{dock['p_taken']:.0%} chance a working bike would have gone")
+            else:
+                colours.append(active.fault if slot in flagged_since
+                               else active.caution)
+            notes.append(note)
+        fig.add_trace(go.Bar(
+            x=quiet["minutes"] / 60, y=list(quiet.index), orientation="h",
+            marker=dict(color=colours), customdata=notes, showlegend=False,
+            hovertemplate="%{customdata}<extra></extra>"), row=1, col=2)
     middle = moves["bucket"] + pd.Timedelta(minutes=bucket_minutes) / 2
     width = bucket_minutes * 60_000 * 0.8          # bar width is in milliseconds
     fig.add_trace(go.Bar(
@@ -856,9 +911,10 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
         margin=dict(t=62, r=260 if flagged_since else 12, b=34, l=54))
     # Pinned to the plot's right edge rather than to a time, so the labels do
     # not stretch the time axis out past the last poll.
-    for row, text in flag_labels(flagged_since, slots.columns[0]):
+    for row, text in flag_labels(flagged_since, first_poll, now):
         fig.add_annotation(
-            x=1, y=row, xref="x domain", yref="y", xanchor="left", xshift=6,
+            x=1, y=row, xref="x2 domain" if beside else "x domain", yref="y",
+            xanchor="left", xshift=6,
             text=text, showarrow=False,
             font=dict(family=themes.font_stack(active.mono), size=11,
                       color=active.fault))
@@ -868,6 +924,15 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     fig.update_yaxes(title_text="dock slot", showgrid=False, row=1, col=1,
                      linecolor=active.line)
     fig.update_yaxes(title_text="bikes", row=2, col=1, **lines)
+    if beside:
+        fig.update_xaxes(
+            row=1, col=2, rangemode="tozero", nticks=3, ticksuffix=" h",
+            showticklabels=True,
+            tickfont=dict(size=10, color=active.muted),
+            title=dict(text="silent for, at most", standoff=2,
+                       font=dict(family=themes.font_stack(active.mono), size=10,
+                                 color=active.muted)))
+        fig.update_yaxes(row=1, col=2, showgrid=False, linecolor=active.line)
     return fig
 
 
