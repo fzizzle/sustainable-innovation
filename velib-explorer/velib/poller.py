@@ -228,8 +228,10 @@ def stop(timeout=10):
 def collection_status():
     """Whether the collector is running and what it has put on disk.
 
-    last_poll is the newest snapshot file's mtime, i.e. the last *successful*
-    poll: a collector that is alive but failing shows up as an old last_poll.
+    last_poll is the newest poll time in the data itself, i.e. the last
+    *successful* poll: a collector that is alive but failing shows up as an old
+    last_poll. It is read from the data rather than the files' modification
+    times, which on a fresh clone or a hosted deploy are all the checkout time.
     """
     pid = running_pid()
     files = sorted(SNAPSHOT_DIR.glob("*/*.parquet")) if SNAPSHOT_DIR.is_dir() else []
@@ -239,13 +241,12 @@ def collection_status():
         return status
     days = [date.fromisoformat(f.stem) for f in files]
     latest = max(days)
-    status["last_poll"] = datetime.fromtimestamp(
-        max(f.stat().st_mtime for f in files), tz=timezone.utc)
+    polls = [pq.read_table(f, columns=["ts"]).column("ts").unique().to_pandas()
+             for f, day in zip(files, days) if day == latest]
+    status["last_poll"] = max(p.max() for p in polls if len(p)).to_pydatetime()
     status["since"] = min(days)
     status["latest_day"] = latest
-    status["polls_latest_day"] = max(
-        len(pq.read_table(f, columns=["ts"]).column("ts").unique())
-        for f, day in zip(files, days) if day == latest)
+    status["polls_latest_day"] = max(len(p) for p in polls)
     return status
 
 

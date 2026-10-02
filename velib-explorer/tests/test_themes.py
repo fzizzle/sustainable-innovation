@@ -116,3 +116,13 @@ def test_config_toml_paints_the_default_theme_first():
     native = themes.native(themes.THEMES[themes.DEFAULT])
     assert {f"theme.{key}": value for key, value in settings["theme"].items()} == native
     assert settings["server"]["enableStaticServing"] is True
+
+
+def test_the_hosted_copy_of_the_config_matches_the_local_one():
+    """Streamlit reads .streamlit/config.toml from the directory it is started
+    in. Locally that is velib-explorer/; on Streamlit Community Cloud it is the
+    repository root. Without the root copy the hosted app would not serve its
+    own fonts."""
+    local = (config.APP_ROOT / ".streamlit" / "config.toml").read_text()
+    hosted = (config.PROJECT_ROOT / ".streamlit" / "config.toml").read_text()
+    assert hosted == local

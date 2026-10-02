@@ -15,6 +15,37 @@ streamlit run app.py
 whenever the collector has added data. `--skip-archive` skips the slow 818 MB
 conversion.
 
+## Hosting it on Streamlit Community Cloud
+
+The app can be deployed from this repository at <https://share.streamlit.io>:
+
+| Setting | Value |
+|---|---|
+| Repository | `fzizzle/sustainable-innovation` |
+| Branch | `velib-explorer` |
+| Main file path | `velib-explorer/app.py` |
+| Python | the version closest to 3.14 (Advanced settings) |
+
+Dependencies come from `velib-explorer/requirements.txt`. No secrets are needed.
+
+The hosted copy differs from a local one in three ways:
+
+- **It shows the data that is in the repository.** The host starts from a fresh
+  checkout, so the Broken bikes and Live map pages show the snapshots last
+  pushed to GitHub. Push new snapshot files to update it.
+- **The collector does not last there.** "Start collecting" works, but the host
+  puts idle apps to sleep and wipes the disk on every restart, so anything it
+  collects is lost. Collect on your own machine and push.
+- **The record pages (Overview to Era comparison) are empty** until the built
+  aggregates exist, and those need the raw archives, which are not in the
+  repository.
+
+Streamlit reads `.streamlit/config.toml` from the directory it is started in:
+`velib-explorer/` locally, the repository root when hosted. The root
+`.streamlit/config.toml` is a copy of the app's, and a test keeps them equal;
+without it the hosted app would not serve its own fonts. The theme is a setting
+of the server, so everyone viewing the hosted app sees the same one.
+
 ## The data collector
 
 `../velib-data/` holds a replication of the (dead) upstream Vélib' archiver,

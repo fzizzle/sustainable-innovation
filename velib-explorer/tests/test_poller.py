@@ -243,3 +243,12 @@ def test_collection_status_counts_polls_on_the_latest_day(control):
     assert status["latest_day"] == date(2026, 9, 29)
     assert status["polls_latest_day"] == 2
     assert status["last_poll"].tzinfo is not None
+
+
+def test_last_poll_is_when_the_data_was_taken_not_when_the_file_was_written(control):
+    """A fresh clone, or a hosted deploy, writes every snapshot file at checkout
+    time. The panel must not then claim the collector polled seconds ago."""
+    poller.append_snapshot(frame("2026-09-29T10:00:00Z"))
+    poller.append_snapshot(frame("2026-09-29T10:01:00Z"))
+    status = poller.collection_status()
+    assert status["last_poll"] == datetime(2026, 9, 29, 10, 1, tzinfo=timezone.utc)
