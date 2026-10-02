@@ -16,6 +16,7 @@ st.set_page_config(page_title="Time patterns", page_icon="🕐", layout="wide")
 ui.apply_theme()
 ui.masthead("Time patterns", kicker="When failures happen",
             standfirst="Empty and full rates by hour of day, weekday and calendar date.")
+ui.arrondissement_filter()
 
 sources = ui.source_picker("time_sources")
 if not sources:

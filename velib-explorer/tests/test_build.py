@@ -77,7 +77,8 @@ def test_aggregate_tables_have_the_expected_shape(tmp_path, monkeypatch):
     assert set(hourly["hour"]) == {8, 9}
 
     timeline = pd.read_parquet(paths["timeline"])
-    assert len(timeline) == 2
+    assert len(timeline) == 2                 # both test stations are outside Paris
+    assert set(timeline["arr"]) == {0}
 
 
 def test_aggregates_ignore_invalid_observations(tmp_path, monkeypatch):
@@ -205,3 +206,44 @@ def test_a_source_whose_raw_data_is_missing_is_skipped_not_fatal(tmp_path, monke
     built = build.build_all(["kaggle2025", "live"])
     assert built == []
     assert "skipping kaggle2025" in capsys.readouterr().out
+
+
+def _unified_two_arrondissements():
+    """Louvre (1er) is always empty; Panthéon (5e) never is. Two polls."""
+    return pd.DataFrame({
+        "ts": pd.to_datetime(["2026-01-01T08:00Z", "2026-01-01T08:00Z",
+                              "2026-01-01T09:00Z", "2026-01-01T09:00Z"]),
+        "source": "live", "station_key": ["louvre", "pantheon"] * 2,
+        "station_id": pd.array([1, 2, 1, 2], dtype="Int64"),
+        "station_name": ["Louvre", "Panthéon"] * 2,
+        "lat": [48.8611, 48.8462] * 2, "lon": [2.3358, 2.3461] * 2,
+        "capacity": pd.array([10] * 4, dtype="Int32"),
+        "mechanical": pd.array([0, 5, 0, 5], dtype="Int32"),
+        "ebike": pd.array([0, 0, 0, 0], dtype="Int32"),
+        "bikes": pd.array([0, 5, 0, 5], dtype="Int32"),
+        "docks_free": pd.array([10, 5, 10, 5], dtype="Int32"),
+        "operative": [True] * 4,
+    })
+
+
+def test_aggregates_are_split_by_arrondissement(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    src = tmp_path / "live.parquet"
+    _unified_two_arrondissements().to_parquet(src, index=False)
+    monkeypatch.setattr(config, "source_parquet", lambda s: src)
+    monkeypatch.setattr(config, "agg_path",
+                        lambda kind, s: tmp_path / f"agg_{kind}_{s}.parquet")
+    paths = build.build_aggregates("live")
+
+    station = pd.read_parquet(paths["station"]).set_index("station_key")
+    assert station.loc["louvre", "arr"] == 1 and station.loc["pantheon", "arr"] == 5
+
+    timeline = pd.read_parquet(paths["timeline"])
+    assert list(timeline.columns) == ["ts", "arr", "obs", "empty_pct", "full_pct"]
+    assert len(timeline) == 4                                  # 2 polls x 2 arrondissements
+    by_arr = timeline.groupby("arr")["empty_pct"].mean()
+    assert by_arr[1] == pytest.approx(100.0) and by_arr[5] == pytest.approx(0.0)
+
+    hourly = pd.read_parquet(paths["hourly"])
+    assert list(hourly.columns) == ["hour", "arr", "obs", "empty_pct", "full_pct"]
+    assert set(zip(hourly["hour"], hourly["arr"])) == {(8, 1), (8, 5), (9, 1), (9, 5)}

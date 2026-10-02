@@ -596,3 +596,50 @@ def test_a_break_in_collection_gets_a_legend_entry():
     slots.insert(1, pd.Timestamp("2026-10-01T08:00:30Z"), history.SLOT_NONE)
     names = [trace.name for trace in ui.station_day_figure(slots, moves).data]
     assert "No data · collector off" in names
+
+
+def _split_timeline():
+    """One poll: the 1er has 10 station-readings, all empty; the 5e has 30, none."""
+    return pd.DataFrame({
+        "ts": pd.to_datetime(["2026-01-01T08:00Z"] * 2), "arr": [1, 5],
+        "obs": [10, 30], "empty_pct": [100.0, 0.0], "full_pct": [0.0, 10.0]})
+
+
+def test_all_arrondissements_together_weigh_each_by_its_readings():
+    whole = ui.collapse_arrondissements(_split_timeline(), "timeline", ())
+    assert list(whole.columns) == ["ts", "obs", "empty_pct", "full_pct"]
+    assert len(whole) == 1 and whole.iloc[0]["obs"] == 40
+    assert whole.iloc[0]["empty_pct"] == pytest.approx(25.0)     # 10 of 40
+    assert whole.iloc[0]["full_pct"] == pytest.approx(7.5)       # 3 of 40
+
+
+def test_filtering_to_an_arrondissement_keeps_only_its_readings():
+    first = ui.collapse_arrondissements(_split_timeline(), "timeline", (1,))
+    assert first.iloc[0]["obs"] == 10 and first.iloc[0]["empty_pct"] == pytest.approx(100.0)
+    assert ui.collapse_arrondissements(_split_timeline(), "timeline", (9,)).empty
+
+
+def test_hourly_tables_collapse_the_same_way():
+    hourly = _split_timeline().drop(columns="ts").assign(hour=8)
+    out = ui.collapse_arrondissements(hourly, "hourly", (1, 5))
+    assert list(out.columns) == ["hour", "obs", "empty_pct", "full_pct"]
+    assert out.iloc[0]["empty_pct"] == pytest.approx(25.0)
+
+
+def test_station_tables_are_filtered_not_collapsed():
+    stations = pd.DataFrame({"station_key": ["a", "b"], "arr": [1, 5], "obs": [5, 5]})
+    assert ui.collapse_arrondissements(stations, "station", (5,))["station_key"].tolist() == ["b"]
+    assert len(ui.collapse_arrondissements(stations, "station", ())) == 2
+
+
+def test_tables_built_before_the_split_pass_through_untouched():
+    old = pd.DataFrame({"ts": pd.to_datetime(["2026-01-01T08:00Z"]), "obs": [4],
+                        "empty_pct": [1.0], "full_pct": [2.0]})
+    assert ui.collapse_arrondissements(old, "timeline", (1,)).equals(old)
+
+
+def test_the_live_log_is_the_default_dataset_when_it_is_built():
+    assert ui.default_source_index(["archive2021", "kaggle2025", "live"]) == 2
+    assert ui.default_source_index(["archive2021", "live"]) == 1
+    assert ui.default_source_index(["archive2021", "kaggle2025"]) == 0
+    assert ui.default_source_index([]) == 0

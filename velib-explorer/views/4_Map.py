@@ -17,6 +17,7 @@ st.set_page_config(page_title="Map", page_icon="🗺️", layout="wide")
 ui.apply_theme()
 ui.masthead("Map", kicker="Where failures cluster",
             standfirst="Where the failures are — and whether height explains them.")
+ui.arrondissement_filter()
 
 sources = ui.available_sources()
 if not sources:
@@ -24,6 +25,7 @@ if not sources:
     st.stop()
 
 source = st.sidebar.selectbox("Dataset", sources,
+                              index=ui.default_source_index(sources),
                               format_func=lambda s: ui.SOURCE_LABELS[s],
                               key="map_source")
 metric = st.sidebar.radio("Colour by", ["empty_pct", "full_pct", "bad_pct"],

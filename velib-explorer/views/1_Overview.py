@@ -14,6 +14,7 @@ st.set_page_config(page_title="Overview", page_icon="📋", layout="wide")
 ui.apply_theme()
 ui.masthead("Overview", kicker="Datasets",
             standfirst="What each source covers — and, just as important, what it cannot.")
+ui.arrondissement_filter()
 
 sources = ui.available_sources()
 if not sources:

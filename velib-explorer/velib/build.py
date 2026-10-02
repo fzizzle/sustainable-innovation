@@ -19,7 +19,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from velib import config, loaders, metrics, poller
+from velib import config, geo, loaders, metrics, poller
 
 ARCHIVE_URL = ("https://github.com/lovasoa/historique-velib-opendata"
                "/releases/download/new/stations.zip")
@@ -103,7 +103,9 @@ def build_aggregates(source):
     Reduce one source's unified Parquet to the three small tables the pages read.
 
     Done row group by row group so the 11M-row archive never lands in memory
-    whole.
+    whole. The timeline and hourly tables are split by arrondissement (`arr`, 0
+    for a station outside Paris) so the pages can filter by it; the whole network
+    is those rows added back together, weighted by `obs`.
     """
     src = config.source_parquet(source)
     parquet = pq.ParquetFile(src)
@@ -114,13 +116,18 @@ def build_aggregates(source):
         valid = chunk[chunk["valid"]]
         if valid.empty:
             continue
-        timeline_parts.append(valid.groupby("ts")[["empty", "full_proxy"]]
+        # Locate each distinct position once, not each of a million rows.
+        places = valid[["lat", "lon"]].drop_duplicates()
+        places = places.assign(arr=geo.arrondissement_of(places["lat"], places["lon"]))
+        valid = valid.merge(places, on=["lat", "lon"], how="left")
+        timeline_parts.append(valid.groupby(["ts", "arr"])[["empty", "full_proxy"]]
                               .agg(["sum", "size"]))
-        hourly_parts.append(valid.groupby(valid["ts"].dt.hour)[["empty", "full_proxy"]]
-                            .agg(["sum", "size"]))
+        hourly_parts.append(
+            valid.groupby([valid["ts"].dt.hour, "arr"])[["empty", "full_proxy"]]
+            .agg(["sum", "size"]))
         station_parts.append(valid.groupby("station_key").agg(
             station_name=("station_name", "first"),
-            lat=("lat", "first"), lon=("lon", "first"),
+            lat=("lat", "first"), lon=("lon", "first"), arr=("arr", "first"),
             capacity=("capacity", "max"),
             obs=("valid", "size"),
             empty_n=("empty", "sum"), full_n=("full_proxy", "sum"),
@@ -131,21 +138,21 @@ def build_aggregates(source):
 
     def collapse(parts, index_name):
         combined = pd.concat(parts)
-        summed = combined.groupby(level=0).sum()
+        summed = combined.groupby(level=[0, 1]).sum()
         obs = summed[("empty", "size")]
         out = pd.DataFrame({
             "obs": obs,
             "empty_pct": summed[("empty", "sum")] / obs * 100,
             "full_pct": summed[("full_proxy", "sum")] / obs * 100,
         })
-        out.index.name = index_name
+        out.index.names = [index_name, "arr"]
         return out.reset_index()
 
     timeline = collapse(timeline_parts, "ts")
     hourly = collapse(hourly_parts, "hour")
 
     stations = pd.concat(station_parts).groupby(level=0).agg({
-        "station_name": "first", "lat": "first", "lon": "first",
+        "station_name": "first", "lat": "first", "lon": "first", "arr": "first",
         "capacity": "max", "obs": "sum", "empty_n": "sum", "full_n": "sum",
     })
     stations["empty_pct"] = stations["empty_n"] / stations["obs"] * 100

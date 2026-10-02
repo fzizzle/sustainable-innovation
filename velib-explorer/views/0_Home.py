@@ -21,8 +21,8 @@ built = ui.available_sources()
 if built:
     cols = st.columns(len(built))
     for col, source in zip(cols, built):
-        station = ui.load_agg("station", source)
-        timeline = ui.load_agg("timeline", source)
+        station = ui.load_agg("station", source, arrs=())
+        timeline = ui.load_agg("timeline", source, arrs=())
         obs = int(timeline["obs"].sum()) if not timeline.empty else 0
         with col:
             st.metric(ui.SOURCE_LABELS[source], f"{obs:,} obs",

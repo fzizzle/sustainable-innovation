@@ -16,6 +16,7 @@ st.set_page_config(page_title="Stations", page_icon="📍", layout="wide")
 ui.apply_theme()
 ui.masthead("Stations", kicker="Who fails",
             standfirst="Which stations fail, how often, and how reliably they report.")
+ui.arrondissement_filter()
 
 sources = ui.available_sources()
 if not sources:
@@ -23,6 +24,7 @@ if not sources:
     st.stop()
 
 source = st.sidebar.selectbox("Dataset", sources,
+                              index=ui.default_source_index(sources),
                               format_func=lambda s: ui.SOURCE_LABELS[s])
 min_obs = ui.min_obs_input(source, "stations_minobs")
 mode = st.sidebar.radio("Rank by", ["bad_pct", "empty_pct", "full_pct"],

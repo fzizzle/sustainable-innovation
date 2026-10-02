@@ -94,6 +94,19 @@ big rail stations), the densest, highest-traffic part of the network. The box is
 the whole métropole again. **Lyon is never clipped** — it is the detector's
 ground-truth validation city.
 
+## Filtering by arrondissement
+
+Every page of The record has an **Arrondissements** filter in the sidebar. Leave
+it empty for the whole study area; the choice follows you from page to page.
+
+A station's arrondissement is worked out from its coordinates (`velib/geo.py`)
+against the City of Paris boundaries, shipped as `velib/arrondissements.json`
+(source: "Arrondissements", opendata.paris.fr, ODbL). The build splits the
+timeline and hourly tables by arrondissement, and the pages add the chosen ones
+back together weighted by their readings, so the unfiltered figures are exactly
+what they were before the split. Datasets built before this change have no split
+and ignore the filter until `python3 -m velib.build` is run again.
+
 ## Metrics
 
 Rates are shares of **valid** observations — `operative AND capacity > 0`. An

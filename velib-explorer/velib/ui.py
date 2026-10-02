@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from velib import config, history, themes
+from velib import config, geo, history, themes
 
 SOURCE_LABELS = {
     "archive2021": "2020-21 archive (lovasoa)",
@@ -42,16 +42,98 @@ def available_sources():
     return [s for s in config.SOURCES if config.agg_path("station", s).is_file()]
 
 
+DEFAULT_SOURCE = "live"
+
+
+def default_source_index(sources):
+    """Where the default dataset sits in a list of built sources: the live log
+    when it is there, otherwise the first."""
+    return sources.index(DEFAULT_SOURCE) if DEFAULT_SOURCE in sources else 0
+
+
 def caveat(source):
     return CAVEATS.get(source)
 
 
 @st.cache_data(show_spinner=False)
-def load_agg(kind, source):
+def _read_agg(kind, source):
     path = config.agg_path(kind, source)
     if not path.is_file():
         return pd.DataFrame()
     return pd.read_parquet(path)
+
+
+def collapse_arrondissements(frame, kind, arrs):
+    """An aggregate table for the chosen arrondissements (all of them if none
+    are chosen), in the shape the views read: one row per timestamp or hour for
+    the whole selection, each arrondissement weighted by its readings. Station
+    tables are filtered, not collapsed. A table built before the split has no
+    `arr` column and is returned as it is."""
+    if frame.empty or "arr" not in frame.columns:
+        return frame
+    if arrs:
+        frame = frame[frame["arr"].isin(arrs)]
+    if kind == "station":
+        return frame
+    key = "ts" if kind == "timeline" else "hour"
+    summed = frame.assign(
+        empty=frame["empty_pct"] * frame["obs"],
+        full=frame["full_pct"] * frame["obs"],
+    ).groupby(key)[["obs", "empty", "full"]].sum()
+    return pd.DataFrame({
+        "obs": summed["obs"],
+        "empty_pct": summed["empty"] / summed["obs"],
+        "full_pct": summed["full"] / summed["obs"],
+    }).reset_index()
+
+
+@st.cache_data(show_spinner=False)
+def _load_agg(kind, source, arrs):
+    return collapse_arrondissements(_read_agg(kind, source), kind, arrs)
+
+
+def selected_arrondissements():
+    """The arrondissements picked in the sidebar filter; empty means all."""
+    return tuple(st.session_state.get("arr_choice", ()))
+
+
+def load_agg(kind, source, arrs=None):
+    """An aggregate table, for the arrondissements picked in the sidebar unless
+    told otherwise (`arrs=()` is the whole study area)."""
+    if arrs is None:
+        arrs = selected_arrondissements()
+    return _load_agg(kind, source, tuple(sorted(arrs)))
+
+
+def arrondissement_filter():
+    """The sidebar's arrondissement filter, shared by the record pages: the
+    choice follows you from page to page. Returns the chosen numbers; empty
+    means all. Call it before loading any aggregate."""
+    present = set()
+    for source in available_sources():
+        stations = _load_agg("station", source, ())
+        if "arr" in stations.columns:
+            present |= set(stations["arr"].astype(int))
+    options = sorted(present)
+    if len(options) < 2:
+        st.session_state["arr_choice"] = ()
+        return ()
+
+    def save():
+        st.session_state["arr_choice"] = tuple(st.session_state["arr_filter"])
+
+    chosen = st.sidebar.multiselect(
+        "Arrondissements", options,
+        default=[n for n in selected_arrondissements() if n in options],
+        format_func=geo.label, key="arr_filter", on_change=save,
+        placeholder="All arrondissements",
+        help="Leave empty for the whole study area. Applies to every page of "
+             "The record.")
+    st.session_state["arr_choice"] = tuple(chosen)
+    if chosen:
+        st.caption("Filtered to the " + ", ".join(geo.label(n) for n in chosen)
+                   + (" arrondissement." if len(chosen) == 1 else " arrondissements."))
+    return tuple(chosen)
 
 
 @st.cache_data(show_spinner=False)
