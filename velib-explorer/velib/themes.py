@@ -375,6 +375,42 @@ h1.vmast-title { font-size:var(--title-size); line-height:1.02; margin:0; paddin
 .vstats span { font-family:var(--mono); font-size:.62rem; letter-spacing:.16em;
   text-transform:uppercase; color:var(--muted); }
 
+/* Why a station is, or is not, flagged: three evidence cards. */
+.vwhy { border-top:1px solid var(--line); margin-top:.9rem; padding-top:.8rem; }
+.vwhy-title, .vwhy-label { font-family:var(--mono); font-size:.66rem; letter-spacing:.16em;
+  text-transform:uppercase; }
+.vwhy-label { color:var(--muted); }
+.vwhy-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(15rem, 1fr)); gap:.8rem;
+  margin-top:.6rem; }
+.vwhy-card { background:var(--ground); border:1px solid var(--line); border-radius:var(--radius);
+  padding:.75rem .9rem .8rem; }
+.vwhy-big { font-family:var(--mono); font-weight:600; font-size:1.7rem; line-height:1.15;
+  color:var(--text); font-variant-numeric:tabular-nums; margin:.15rem 0 .55rem; }
+.vwhy-big small { font-weight:400; font-size:.78rem; color:var(--muted); }
+[data-testid="stMarkdownContainer"] .vwhy p { color:var(--muted); font-size:.8rem; line-height:1.45;
+  margin:.6rem 0 0; }
+.vwhy .vwhy-met { color:var(--text); }
+.vwhy .vwhy-unmet { color:var(--muted); }
+.vwhy-since { font-size:.86rem; color:var(--text); margin-top:.7rem; }
+/* One square per dock, as the station stands now. */
+.vdocks { display:flex; flex-wrap:wrap; gap:3px; }
+.vdock { width:11px; height:11px; border-radius:2px; }
+.vdock-bike { background:var(--ok); }
+.vdock-gap { background:var(--caution); }
+.vdock-flag { background:var(--fault); }
+.vdock-free { box-shadow:inset 0 0 0 1px var(--muted); opacity:.55; }
+/* A 0-to-1 meter; the mark is the confidence bar. */
+.vmeter { position:relative; display:flex; height:11px; border-radius:var(--radius);
+  background:var(--raised); }
+.vmeter i { height:100%; }
+.vmeter i:first-child { border-radius:var(--radius) 0 0 var(--radius); }
+.vmeter b { position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--text); }
+i.vmeter-gap { background:var(--caution); }
+i.vmeter-silence { background:var(--note); }
+.vmeter-key { display:flex; gap:1rem; font-family:var(--mono); font-size:.66rem; margin-top:.35rem; }
+span.vmeter-gap { color:var(--caution); }
+span.vmeter-silence { color:var(--note); }
+
 /* Rules, links, captions, selection. */
 hr, [data-testid="stDivider"] hr { border-color: var(--line); }
 [data-testid="stMarkdownContainer"] a { color:var(--accent);

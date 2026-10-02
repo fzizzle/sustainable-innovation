@@ -102,6 +102,10 @@ def render_station_day(station, snaps, events, as_of):
         # On a flagged station, its unaccounted docks are the flagged ones.
         flagged_since = (history.unaccounted_since(slots)
                          if station["is_flagged"] else None)
+        st.markdown(ui.flag_reasons_html(
+            ui.flag_reasons(station, weight_gap, confidence, min_persist,
+                            flagged_since, slots.columns[0]),
+            station["tip_color"]), unsafe_allow_html=True)
         ui.chart(ui.station_day_figure(slots, moves, flagged_since))
         uncounted = int(moves["uncounted"].sum())
         set_aside = (f" {uncounted} poll intervals were set aside as ambiguous "

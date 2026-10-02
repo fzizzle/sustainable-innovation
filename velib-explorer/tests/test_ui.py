@@ -403,10 +403,12 @@ def test_station_day_chart_marks_the_flagged_docks_and_says_since_when():
     assert list(since) == [4]
     fig = ui.station_day_figure(slots, moves, flagged_since=since)
     strip = fig.data[0]
-    assert set(strip.text[3]) == {"Flagged dock"}            # row index 3 = slot 4
-    assert "Flagged dock" not in {name for row in strip.text[:3] for name in row}
+    assert all(cell.startswith("Flagged dock") for cell in strip.text[3])   # slot 4
+    assert not any(cell.startswith("Flagged dock")
+                   for row in strip.text[:3] for cell in row)
     labels = [note for note in fig.layout.annotations if "flagged" in note.text]
-    assert [(note.y, note.text) for note in labels] == [(4, "◀ flagged since 08:00")]
+    assert [(note.y, note.text) for note in labels] == [
+        (4, "◀ flagged since at least 08:00")]
     assert "Flagged dock" in [trace.name for trace in fig.data]
 
 
@@ -425,3 +427,138 @@ def test_neighbouring_flagged_docks_that_began_together_share_one_label():
                       (8.5, "◀ 4 docks flagged since 10:00"),
                       (15, "◀ flagged since 17:03")]
     assert ui.flag_labels({}) == []
+
+
+def _why_row(**over):
+    row = {**_tip_row(), "likelihood": 0.81, "gap_score": 0.67, "staleness": 0.95,
+           "idle_minutes": 33.4}
+    row.update(over)
+    return pd.Series(row)
+
+
+def test_a_flagged_station_is_explained_by_the_rule_that_flagged_it():
+    ten, five = pd.Timestamp("2026-10-01T10:00Z"), pd.Timestamp("2026-10-01T17:03Z")
+    why = ui.flag_reasons(_why_row(), weight_gap=0.5, confidence=0.75, min_persist=3,
+                          flagged_since={7: ten, 8: ten, 9: ten, 15: five})
+    assert why["title"] == "Why it is flagged"
+    checks = {label: (text, met) for label, text, met in why["checks"]}
+    assert "4 of 16 docks" in checks["Unaccounted docks"][0]
+    assert "gap score 0.67" in checks["Unaccounted docks"][0]
+    assert "33 min" in checks["Silence"][0] and "2.9 were expected" in checks["Silence"][0]
+    assert "5.3" in checks["Silence"][0] and "staleness 0.95" in checks["Silence"][0]
+    assert checks["Suspicion"] == (
+        "50% × 0.67 + 50% × 0.95 = 81%, at or above the 75% bar.", True)
+    assert checks["Persistence"] == (
+        "The gap has held for 119 polls in a row; 3 are needed.", True)
+    assert why["docks"] == "3 unaccounted for since 10:00 · 1 since 17:03"
+    assert "broken bike" in why["caveat"] and "not reporting" in why["caveat"]
+
+
+def test_an_unflagged_station_is_told_which_condition_it_failed():
+    why = ui.flag_reasons(
+        _why_row(is_flagged=False, likelihood=0.52, pct=52, persistence=1),
+        weight_gap=0.5, confidence=0.75, min_persist=3)
+    assert why["title"] == "Why it is not flagged"
+    checks = {label: (text, met) for label, text, met in why["checks"]}
+    assert checks["Suspicion"][1] is False and "below the 75% bar" in checks["Suspicion"][0]
+    assert checks["Persistence"] == (
+        "The gap has held for 1 poll in a row; 3 are needed.", False)
+    assert why["docks"] is None
+
+
+def test_an_out_of_service_station_is_explained_as_never_flagged():
+    why = ui.flag_reasons(_why_row(flags="not_renting", is_flagged=False),
+                          weight_gap=0.5, confidence=0.75, min_persist=3)
+    assert why["title"] == "Why it is not flagged"
+    assert [label for label, _, _ in why["checks"]] == ["Out of service"]
+    assert why["checks"][0][2] is False
+
+
+def _why(**over):
+    ten = pd.Timestamp("2026-10-01T10:00Z")
+    return ui.flag_reasons(_why_row(**over), weight_gap=0.5, confidence=0.75,
+                           min_persist=3, flagged_since={7: ten, 8: ten})
+
+
+def test_the_evidence_draws_one_square_per_dock_as_the_station_stands():
+    """16 docks: 12 bikes, 4 unaccounted for (red, the station being flagged),
+    0 free."""
+    html = ui.flag_reasons_html(_why(), "#F0685C")
+    assert html.count('class="vdock ') == 16
+    assert html.count("vdock-bike") == 12
+    assert html.count("vdock-flag") == 4 and "vdock-gap" not in html
+    assert ">4<small> of 16</small>" in html
+
+
+def test_an_unflagged_stations_unaccounted_docks_are_not_drawn_as_flagged():
+    html = ui.flag_reasons_html(
+        _why(is_flagged=False, likelihood=0.52, persistence=1), "#8D939D")
+    assert html.count("vdock-gap") == 4 and "vdock-flag" not in html
+    assert html.count("vwhy-unmet") == 2             # below the bar, and too brief
+
+
+def test_the_gauge_shows_what_each_signal_adds_and_where_the_bar_is():
+    """50% of gap score 0.67 and 50% of staleness 0.95, against a 75% bar."""
+    html = ui.flag_reasons_html(_why(), "#F0685C")
+    assert 'class="vmeter-gap" style="width:33.5%"' in html
+    assert 'class="vmeter-silence" style="width:47.5%"' in html
+    assert '<b style="left:75.0%"></b>' in html
+    assert ">81%<small> · bar 75%</small>" in html
+    assert "docks 34%" in html and "silence 48%" in html
+    assert html.count("vwhy-met") == 2               # clears the bar, and has held
+
+
+def test_the_evidence_names_the_flagged_docks_spells_and_the_feeds_limit():
+    html = ui.flag_reasons_html(_why(), "#F0685C")
+    assert "2 unaccounted for since 10:00" in html
+    assert "broken bike" in html
+    assert 'style="color:#F0685C">Why it is flagged' in html
+
+
+def test_the_evidence_for_an_out_of_service_station_is_one_plain_note():
+    html = ui.flag_reasons_html(
+        _why(flags="not_renting", is_flagged=False), "#8D939D")
+    assert "never flagged" in html
+    assert "vdock" not in html and "vmeter" not in html
+
+
+def test_the_evidence_escapes_what_it_is_given():
+    why = _why()
+    why["caveat"] = "a <caveat> & more"
+    assert "a &lt;caveat&gt; &amp; more" in ui.flag_reasons_html(why, "#F0685C")
+
+
+def test_flagged_cells_say_since_when_on_hover():
+    from velib import history
+    slots, moves = _station_day()
+    strip = ui.station_day_figure(slots, moves, history.unaccounted_since(slots)).data[0]
+    assert set(strip.text[3]) == {
+        "Flagged dock · unaccounted for since at least 08:00"}
+
+
+def test_a_spell_that_began_before_the_days_first_poll_is_since_at_least():
+    """The panel only looks at one UTC day. A dock unaccounted for at the first
+    poll has been so for an unknown time before it; say so instead of implying
+    it started at midnight."""
+    first, later = pd.Timestamp("2026-10-02T00:00Z"), pd.Timestamp("2026-10-02T03:01Z")
+    since = {2: first, 3: first, 9: later}
+    assert ui.flag_labels(since, first) == [
+        (2.5, "◀ 2 docks flagged since at least 00:00"),
+        (9, "◀ flagged since 03:01")]
+    why = ui.flag_reasons(_why_row(), 0.5, 0.75, 3, since, first)
+    assert why["docks"] == "2 unaccounted for since at least 00:00 · 1 since 03:01"
+
+
+def test_station_day_chart_knows_its_own_first_poll():
+    from velib import history
+    slots, moves = _station_day()                 # slot 4 unaccounted from 08:00
+    fig = ui.station_day_figure(slots, moves, history.unaccounted_since(slots))
+    assert set(fig.data[0].text[3]) == {
+        "Flagged dock · unaccounted for since at least 08:00"}
+    assert [note.text for note in fig.layout.annotations] == [
+        "◀ flagged since at least 08:00"]
+
+
+def test_one_unaccounted_dock_is_singular():
+    why = ui.flag_reasons(_why_row(broken_estimate=1), 0.5, 0.75, 3)
+    assert why["checks"][0][1].startswith("1 of 16 docks is counted")

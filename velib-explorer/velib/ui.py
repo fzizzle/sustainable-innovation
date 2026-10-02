@@ -513,10 +513,147 @@ def station_day_header_html(name, status, status_colour, window, stats):
         f'<div class="vstats">{cells}</div></div>')
 
 
+def _since(began, first_poll=None):
+    """"since 17:03", or "since at least 00:00" for a spell already under way at
+    the first poll the panel can see: it began some unknown time before."""
+    return f"since {'at least ' if began == first_poll else ''}{began:%H:%M}"
+
+
+def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=None,
+                 first_poll=None):
+    """Why the live map did, or did not, flag a station — the rule's own
+    arithmetic in plain words, from a certainty_frame row plus the page's
+    is_flagged. Returns the title, a list of (label, text, met) checks where met
+    is True, False or None (context, not a condition), a line saying since when
+    each flagged dock has been unaccounted for, and what the feed cannot say.
+    """
+    polls = lambda count: f"{int(count)} poll" if int(count) == 1 else f"{int(count)} polls"
+    flagged = bool(station["is_flagged"])
+    title = "Why it is flagged" if flagged else "Why it is not flagged"
+    caveat = ("What the feed cannot say is what is wrong with a flagged dock: it "
+              "may hold a broken bike, be broken itself, or simply be not "
+              "reporting.")
+    if "not_renting" in (station["flags"] or ""):
+        return {"title": title, "docks": None, "caveat": caveat, "figures": None,
+                "checks": [
+            ("Out of service",
+             "The station is not renting, so it is never flagged: its gap is "
+             "almost surely dead docks and its silence just emptiness.", False)]}
+
+    suspicion = float(station["likelihood"])
+    held = int(station["persistence"])
+    checks = [
+        ("Unaccounted docks",
+         f"{int(station['broken_estimate'])} of {int(station['capacity'])} docks "
+         f"{'is' if int(station['broken_estimate']) == 1 else 'are'} counted in "
+         "the capacity but reported neither as holding a rentable "
+         f"bike nor as free: gap score {station['gap_score']:.2f}.", None),
+        ("Silence",
+         f"No rental seen for {round(station['idle_minutes'])} min, at a station "
+         f"that rents about {station['rate_per_hour']:.1f} an hour at this time "
+         f"of day, so {station['expected_rentals']:.1f} were expected: "
+         f"staleness {station['staleness']:.2f}.", None),
+        ("Suspicion",
+         f"{weight_gap:.0%} × {station['gap_score']:.2f} + {1 - weight_gap:.0%} × "
+         f"{station['staleness']:.2f} = {suspicion:.0%}, "
+         + (f"at or above the {confidence:.0%} bar." if suspicion >= confidence
+            else f"below the {confidence:.0%} bar."), suspicion >= confidence),
+        ("Persistence",
+         f"The gap has held for {polls(held)} in a row; {int(min_persist)} "
+         f"{'is' if int(min_persist) == 1 else 'are'} needed.",
+         held >= min_persist),
+    ]
+    docks = None
+    if flagged and flagged_since:
+        began = {}
+        for moment in flagged_since.values():
+            began[moment] = began.get(moment, 0) + 1
+        spells = [f"{count} {_since(moment, first_poll)}"
+                  for moment, count in sorted(began.items())]
+        docks = spells[0].replace(" since", " unaccounted for since", 1)
+        docks = " · ".join([docks, *spells[1:]])
+    unaccounted, capacity = int(station["broken_estimate"]), int(station["capacity"])
+    bikes = int(station["bikes"])
+    figures = {
+        "flagged": flagged, "unaccounted": unaccounted, "capacity": capacity,
+        "bikes": bikes, "free": max(capacity - bikes - unaccounted, 0),
+        "gap_score": float(station["gap_score"]),
+        "idle_min": round(station["idle_minutes"]),
+        "staleness": float(station["staleness"]),
+        "weight_gap": float(weight_gap), "suspicion": suspicion,
+        "confidence": float(confidence),
+    }
+    return {"title": title, "checks": checks, "docks": docks, "caveat": caveat,
+            "figures": figures}
+
+
+def flag_reasons_html(why, colour):
+    """flag_reasons as the evidence block of the station panel: three cards —
+    the docks as they are now, one square each; the silence; and a gauge of how
+    the two add up against the bar. Every text is escaped."""
+    from html import escape
+    texts = {label: (text, met) for label, text, met in why["checks"]}
+    figures = why.get("figures")
+    head = (f'<div class="vwhy-title" style="color:{colour}">'
+            f'{escape(why["title"])}</div>')
+    foot = f'<p class="vwhy-caveat">{escape(why["caveat"])}</p></div>'
+    if not figures:                               # out of service: nothing to weigh
+        notes = "".join(f"<p>{escape(text)}</p>" for text, _ in texts.values())
+        return f'<div class="vwhy">{head}<div class="vwhy-card">{notes}</div>{foot}'
+
+    def card(label, big, small, visual, note):
+        return (f'<div class="vwhy-card"><span class="vwhy-label">{escape(label)}</span>'
+                f'<div class="vwhy-big">{escape(big)}<small>{escape(small)}</small></div>'
+                f'{visual}<p>{note}</p></div>')
+
+    def percent(share):
+        return f"{max(0.0, min(1.0, share)) * 100:.1f}%"
+
+    gap_kind = "vdock-flag" if figures["flagged"] else "vdock-gap"
+    squares = "".join(
+        f'<i class="vdock {kind}"></i>' * int(count)
+        for kind, count in (("vdock-bike", figures["bikes"]),
+                            (gap_kind, figures["unaccounted"]),
+                            ("vdock-free", figures["free"])))
+    docks = card("Unaccounted docks", str(figures["unaccounted"]),
+                 f" of {figures['capacity']}", f'<div class="vdocks">{squares}</div>',
+                 escape(texts["Unaccounted docks"][0]))
+
+    silence = card(
+        "Silence", str(figures["idle_min"]), " min since a rental",
+        '<div class="vmeter"><i class="vmeter-silence" '
+        f'style="width:{percent(figures["staleness"])}"></i></div>',
+        escape(texts["Silence"][0]))
+
+    from_gap = figures["weight_gap"] * figures["gap_score"]
+    from_silence = (1 - figures["weight_gap"]) * figures["staleness"]
+    cleared = figures["suspicion"] >= figures["confidence"]
+    held_text, held_met = texts["Persistence"]
+    verdict = card(
+        "Suspicion", f"{figures['suspicion']:.0%}",
+        f" · bar {figures['confidence']:.0%}",
+        '<div class="vmeter">'
+        f'<i class="vmeter-gap" style="width:{percent(from_gap)}"></i>'
+        f'<i class="vmeter-silence" style="width:{percent(from_silence)}"></i>'
+        f'<b style="left:{percent(figures["confidence"])}"></b></div>'
+        '<div class="vmeter-key"><span class="vmeter-gap">docks '
+        f'{from_gap:.0%}</span><span class="vmeter-silence">silence '
+        f'{from_silence:.0%}</span></div>',
+        f'<span class="{"vwhy-met" if cleared else "vwhy-unmet"}">'
+        f'{"✓" if cleared else "✗"} {escape(texts["Suspicion"][0])}</span><br>'
+        f'<span class="{"vwhy-met" if held_met else "vwhy-unmet"}">'
+        f'{"✓" if held_met else "✗"} {escape(held_text)}</span>')
+
+    since = (f'<div class="vwhy-since"><span class="vwhy-label">Flagged docks</span> '
+             f'{escape(why["docks"])}</div>' if why["docks"] else "")
+    return (f'<div class="vwhy">{head}<div class="vwhy-grid">{docks}{silence}'
+            f'{verdict}</div>{since}{foot}')
+
+
 SLOT_FLAGGED = 5        # a display state: an unaccounted dock on a flagged station
 
 
-def flag_labels(flagged_since):
+def flag_labels(flagged_since, first_poll=None):
     """(row, text) labels for the flagged docks of history.unaccounted_since.
     Neighbouring slots whose spells began at the same poll share one label,
     centred on the group: the rows are too thin to carry a line of text each."""
@@ -527,8 +664,8 @@ def flag_labels(flagged_since):
         else:
             groups.append(([slot], began))
     return [(sum(members) / len(members) if len(members) > 1 else members[0],
-             f"◀ flagged since {began:%H:%M}" if len(members) == 1 else
-             f"◀ {len(members)} docks flagged since {began:%H:%M}")
+             f"◀ flagged {_since(began, first_poll)}" if len(members) == 1 else
+             f"◀ {len(members)} docks flagged {_since(began, first_poll)}")
             for members, began in groups]
 
 
@@ -559,6 +696,12 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     for slot, began in flagged_since.items():
         spell = (grid.columns >= began) & (grid.loc[slot] == history.SLOT_UNACCOUNTED)
         grid.loc[slot, spell] = SLOT_FLAGGED       # breaks in collection stay blank
+    # What a cell says on hover: its state, and for a flagged dock the reason.
+    cells = grid.map(names.get)
+    for slot, began in flagged_since.items():
+        cells.loc[slot] = cells.loc[slot].replace(
+            "Flagged dock",
+            f"Flagged dock · unaccounted for {_since(began, slots.columns[0])}")
     # A stepped colour scale: state k owns the band k/6 .. (k+1)/6, and with the
     # z range set half a step wide of the codes each code lands mid-band.
     scale = [[edge / len(states), colour] for code, _, colour in states
@@ -572,8 +715,7 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     # one more than there are columns.
     edges = [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)]
     fig.add_trace(go.Heatmap(
-        x=edges, y=list(grid.index), z=grid.to_numpy(),
-        text=grid.map(names.get).to_numpy(),
+        x=edges, y=list(grid.index), z=grid.to_numpy(), text=cells.to_numpy(),
         zmin=-0.5, zmax=len(states) - 0.5, colorscale=scale, showscale=False,
         ygap=1, hoverongaps=False,
         hovertemplate="%{x|%H:%M} · slot %{y} · %{text}<extra></extra>"),
@@ -599,11 +741,11 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
                       hovermode="closest",
                       legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom",
                                   traceorder="normal"),
-                      margin=dict(t=40, r=210 if flagged_since else 12, b=34,
+                      margin=dict(t=40, r=260 if flagged_since else 12, b=34,
                                   l=54))
     # Pinned to the plot's right edge rather than to a time, so the labels do
     # not stretch the time axis out past the last poll.
-    for row, text in flag_labels(flagged_since):
+    for row, text in flag_labels(flagged_since, slots.columns[0]):
         fig.add_annotation(
             x=1, y=row, xref="x domain", yref="y", xanchor="left", xshift=6,
             text=text, showarrow=False,

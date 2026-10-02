@@ -199,6 +199,18 @@ lasted, and labelled at the end of their row with when it began
 (`history.unaccounted_since`). Earlier spells that closed stay amber. A station
 that is not flagged shows no red.
 
+Between the header and the chart the panel says **why** the station is, or is
+not, flagged — the rule's own arithmetic (`ui.flag_reasons`), as three cards:
+the docks as they stand now, one square each, with the unaccounted ones picked
+out and the gap score that gives; the minutes since a rental against how many
+were expected, and the staleness that gives; and a gauge of what each signal
+adds to the suspicion, with the confidence bar marked on it and whether the gap
+has held for the polls required. For a flagged station it also lists since when its
+flagged docks have been unaccounted for ("since at least" where the spell was
+already under way at the day's first poll), and hovering a red cell says the
+same for that dock. It cannot say what is physically wrong with a dock — a
+broken bike, a broken dock, or one not reporting — because the feed does not.
+
 The sidebar controls and the scrubber position are kept in the URL, so a browser
 refresh or a shared link reopens the same view rather than the defaults.
 
