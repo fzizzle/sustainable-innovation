@@ -30,7 +30,7 @@ CAVEATS = {
         "undocumented by the uploader."
     ),
     "live": (
-        "Our own collector, started 25 Sep 2026. Short series — treat rates as "
+        "Our own collector's log. Short series — treat rates as "
         "provisional until it has a few weeks in it. The only source with a "
         "free-dock count, so the only one that can measure the dock gap."
     ),

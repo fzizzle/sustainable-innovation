@@ -74,11 +74,19 @@ fig = px.bar(melted, x="Dataset", y="Percent", color="Metric", barmode="group",
 fig.update_layout(height=400, yaxis_title="% of the time")
 ui.chart(fig)
 
-st.info(
-    "**The move is in Full %, not Empty %.** If the failure mode has shifted "
-    "from 'I cannot find a bike' to 'I cannot park it', that changes the problem "
-    "statement and therefore the concept."
-)
+# Which rate moved is read off the data on screen, earliest dataset to latest,
+# rather than asserted: it depends on which datasets are built.
+if len(headline) >= 2:
+    first, last = headline.iloc[0], headline.iloc[-1]
+    change = {rate: last[rate] - first[rate] for rate in ("Empty %", "Full %")}
+    moved = max(change, key=lambda rate: abs(change[rate]))
+    other = "Full %" if moved == "Empty %" else "Empty %"
+    st.info(
+        f"**The larger move is in {moved}** ({first[moved]:.2f} → {last[moved]:.2f}), "
+        f"not {other} ({first[other]:.2f} → {last[other]:.2f}). 'I cannot find a "
+        "bike' (empty) and 'I cannot park it' (full) are different problems, so "
+        "which one moved changes the problem statement and therefore the concept."
+    )
 
 st.subheader("Hour of day, overlaid")
 frames = []

@@ -19,7 +19,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from velib import config, loaders, metrics
+from velib import config, loaders, metrics, poller
 
 ARCHIVE_URL = ("https://github.com/lovasoa/historique-velib-opendata"
                "/releases/download/new/stations.zip")
@@ -88,8 +88,11 @@ def build_source_parquet(source):
         _restrict(loaders.load_kaggle(config.KAGGLE_PARQUET)).to_parquet(
             out, index=False, compression="zstd")
     elif source == "live":
-        _restrict(loaders.load_live(config.LIVE_CSV)).to_parquet(
-            out, index=False, compression="zstd")
+        # The old 15-minute log if this machine has it; otherwise what our own
+        # collector has gathered here.
+        frame = (loaders.load_live(config.LIVE_CSV) if config.LIVE_CSV.is_file()
+                 else loaders.load_collected(poller.load_snapshots("paris")))
+        _restrict(frame).to_parquet(out, index=False, compression="zstd")
     else:
         raise ValueError(f"unknown source {source!r}")
     return out
@@ -162,15 +165,34 @@ def build_aggregates(source):
     return paths
 
 
+def missing_input(source):
+    """The raw file a source cannot be built without, if it is not here; None
+    when the source can be built. The archive is never missing: it downloads."""
+    if source == "kaggle2025" and not config.KAGGLE_PARQUET.is_file():
+        return config.KAGGLE_PARQUET
+    if (source == "live" and not config.LIVE_CSV.is_file()
+            and poller.load_snapshots("paris").empty):
+        return config.LIVE_CSV
+    return None
+
+
 def build_all(sources=None, skip_archive=False):
+    """Build every source that can be built here; return the ones that were."""
+    built = []
     for source in (sources or config.SOURCES):
         if skip_archive and source == "archive2021":
             print(f"skipping {source}")
             continue
+        missing = missing_input(source)
+        if missing is not None:
+            print(f"skipping {source}: {missing} not found")
+            continue
         print(f"building {source} ...")
         build_source_parquet(source)
         build_aggregates(source)
+        built.append(source)
         print(f"  done {source}")
+    return built
 
 
 def main():

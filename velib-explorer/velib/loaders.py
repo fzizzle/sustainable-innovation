@@ -138,3 +138,27 @@ def load_live(csv_path):
         "operative": raw["is_renting"].fillna(0).astype(int).eq(1),
     })
     return _finish(out.dropna(subset=["ts"]), "live")
+
+
+def load_collected(snapshots):
+    """
+    Our own collector's Paris snapshots (velib.poller) as the `live` source.
+
+    The same feed the old 15-minute logger read, polled once a minute. Other
+    cities the collector also polls are left out: the record is about Paris.
+    """
+    paris = snapshots[snapshots["city"] == "paris"]
+    out = pd.DataFrame({
+        "ts": paris["ts"],
+        "station_id": pd.to_numeric(paris["station_id"], errors="coerce"),
+        "station_name": paris["station_name"].astype("string"),
+        "lat": paris["lat"],
+        "lon": paris["lon"],
+        "capacity": paris["capacity"],
+        "mechanical": paris["mechanical"],
+        "ebike": paris["ebike"],
+        "bikes": paris["bikes"],
+        "docks_free": paris["docks_free"],
+        "operative": paris["is_renting"].astype(bool),
+    })
+    return _finish(out, "live")

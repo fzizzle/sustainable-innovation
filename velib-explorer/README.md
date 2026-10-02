@@ -36,9 +36,9 @@ The hosted copy differs from a local one in three ways:
 - **The collector does not last there.** "Start collecting" works, but the host
   puts idle apps to sleep and wipes the disk on every restart, so anything it
   collects is lost. Collect on your own machine and push.
-- **The record pages (Overview to Era comparison) are empty** until the built
-  aggregates exist, and those need the raw archives, which are not in the
-  repository.
+- **The record pages (Overview to Era comparison) show the built datasets that
+  are in the repository** (`data/*.parquet`). Rebuild with `python3 -m velib.build`
+  and push to update them.
 
 Streamlit reads `.streamlit/config.toml` from the directory it is started in:
 `velib-explorer/` locally, the repository root when hosted. The root
@@ -70,6 +70,19 @@ Full verified coverage, caveats and metric definitions are in
 
 Nobody archived Vélib' between April 2021 and December 2025. That gap is real
 and cannot be filled.
+
+`python3 -m velib.build` builds every dataset whose raw data is on the machine
+and skips the rest, saying which file is missing:
+
+- `archive2021` downloads itself (236 MB, into `velib-data/raw/`).
+- `kaggle2025` needs `velib-data/kaggle_velib_dec2025.parquet`. Kaggle blocks
+  scripted downloads, so fetch `velib_concat.parquet` by hand from
+  `kaggle.com/datasets/adrienmorel97/velib-data` and save it under that name.
+- `live` uses the old 15-minute log `velib-data/velib_extended.csv` if it is
+  there, and otherwise the collector's own Paris snapshots.
+
+The built files in `data/` are kept in the repository so a fresh clone, and the
+hosted app, have them.
 
 ## Study area
 

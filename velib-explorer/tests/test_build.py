@@ -147,3 +147,61 @@ def test_build_source_parquet_clips_live_to_region(tmp_path, monkeypatch):
     build.build_source_parquet("live")
     df = pd.read_parquet(out)
     assert set(df["station_id"]) == {1}, "only the in-region station survives"
+
+
+def _snapshots(rows):
+    from velib import feeds
+    return pd.DataFrame([{
+        "ts": pd.Timestamp(ts), "city": city, "station_id": station_id,
+        "station_name": name, "lat": lat, "lon": lon, "capacity": 20,
+        "mechanical": 4, "ebike": 3, "bikes": 7, "docks_free": 11,
+        "disabled_bikes": None, "disabled_docks": None, "is_installed": True,
+        "is_renting": renting, "is_returning": True,
+        "last_reported": pd.Timestamp(ts),
+    } for ts, city, station_id, name, lat, lon, renting in rows],
+        columns=list(feeds.SNAPSHOT_COLUMNS))
+
+
+def test_collected_snapshots_load_as_the_live_source():
+    from velib import loaders
+    out = loaders.load_collected(_snapshots([
+        ("2026-10-01T10:00Z", "paris", "213688169", "Saint-Sulpice", 48.85165, 2.33081, True),
+        ("2026-10-01T10:00Z", "paris", "99", "Closed", 48.85, 2.33, False),
+        ("2026-10-01T10:00Z", "lyon", "7", "Bellecour", 45.757, 4.832, True),
+    ]))
+    assert list(out.columns) == list(config.UNIFIED_COLUMNS)
+    assert set(out["source"]) == {"live"}
+    assert set(out["station_name"]) == {"Saint-Sulpice", "Closed"}      # Paris only
+    row = out[out["station_name"] == "Saint-Sulpice"].iloc[0]
+    assert (row["station_id"], row["bikes"], row["docks_free"], row["capacity"]) == (
+        213688169, 7, 11, 20)
+    assert bool(row["operative"]) is True
+    assert bool(out[out["station_name"] == "Closed"].iloc[0]["operative"]) is False
+
+
+def test_live_is_built_from_the_collector_when_the_old_log_is_absent(tmp_path, monkeypatch):
+    from velib import poller
+    out = tmp_path / "live.parquet"
+    monkeypatch.setattr(config, "LIVE_CSV", tmp_path / "no-such.csv")
+    monkeypatch.setattr(config, "source_parquet", lambda s: out)
+    monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path / "snapshots")
+    poller.append_snapshot(_snapshots([
+        ("2026-10-01T10:00Z", "paris", "1", "Saint-Sulpice", 48.85165, 2.33081, True),
+        ("2026-10-01T10:00Z", "paris", "2", "Hopital Mondor", 48.79892, 2.45375, True),
+    ]))
+    build.build_source_parquet("live")
+    df = pd.read_parquet(out)
+    assert set(df["station_name"]) == {"Saint-Sulpice"}, "clipped to the study region"
+
+
+def test_a_source_whose_raw_data_is_missing_is_skipped_not_fatal(tmp_path, monkeypatch, capsys):
+    from velib import poller
+    monkeypatch.setattr(config, "KAGGLE_PARQUET", tmp_path / "no-such.parquet")
+    monkeypatch.setattr(config, "LIVE_CSV", tmp_path / "no-such.csv")
+    monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path / "snapshots")
+    assert build.missing_input("kaggle2025") == tmp_path / "no-such.parquet"
+    assert build.missing_input("live") == tmp_path / "no-such.csv"
+    assert build.missing_input("archive2021") is None       # it can be downloaded
+    built = build.build_all(["kaggle2025", "live"])
+    assert built == []
+    assert "skipping kaggle2025" in capsys.readouterr().out
