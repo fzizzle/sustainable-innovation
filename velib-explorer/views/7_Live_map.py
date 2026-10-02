@@ -108,24 +108,19 @@ def render_station_day(station, snaps, events, as_of):
             station["tip_color"]), unsafe_allow_html=True)
         ui.chart(ui.station_day_figure(slots, moves, flagged_since))
         uncounted = int(moves["uncounted"].sum())
-        set_aside = (f" {uncounted} poll intervals were set aside as ambiguous "
-                     "(a rebalancing van, a capacity change, or the station not "
-                     "renting) and count no rentals." if uncounted else "")
-        st.caption(
-            "One row per dock, but the rows are **slots, not the station's "
-            "numbered docks**: the feed publishes counts per station — so many "
-            "mechanical bikes, electric bikes, free docks, and the rest "
-            f"{ui.UNACCOUNTED_LABEL} ({ui.UNACCOUNTED_NOTE}) — and never says "
-            "which dock is which. The counts are laid onto the rows so that as "
-            "little as possible changes between polls, and when a bike leaves it "
-            "is taken to be the most recent arrival. A row that holds a bike all "
-            "day is therefore the *most* that could have sat there untouched, "
-            "not proof that one did. A blank column is a break in collection. "
-            "On a flagged station the docks that are flagged are drawn in red "
-            "for as long as they have been unaccounted for, and labelled at the "
-            "end of their row. "
-            "Rentals and returns are a floor — a rental and a return inside the "
-            "same minute cancel out." + set_aside)
+        with st.popover("How to read this"):
+            st.markdown(
+                "- **Rows are slots, not numbered docks.** The feed gives counts "
+                "per station, never which dock is which.\n"
+                "- Counts are laid onto the rows so that as little as possible "
+                "changes between polls; the bike that leaves is taken to be the "
+                "latest arrival. A row holding a bike all day is the *most* that "
+                "could have sat untouched.\n"
+                "- **Red** is a flagged dock, for as long as it has been "
+                f"{ui.UNACCOUNTED_LABEL}.\n"
+                "- Rentals and returns are a floor: one of each inside the same "
+                f"minute cancel out. {uncounted} ambiguous poll intervals today "
+                "(a van, a capacity change, not renting) count nothing.")
 
 
 @st.fragment(run_every=REFRESH_SECONDS)

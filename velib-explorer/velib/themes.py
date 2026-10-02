@@ -395,6 +395,9 @@ h1.vmast-title { font-size:var(--title-size); line-height:1.02; margin:0; paddin
 /* One square per dock, as the station stands now. */
 .vdocks { display:flex; flex-wrap:wrap; gap:3px; }
 .vdock { width:11px; height:11px; border-radius:2px; }
+.vdock-key { display:flex; flex-wrap:wrap; gap:.2rem .9rem; margin-top:.45rem;
+  font-family:var(--mono); font-size:.66rem; color:var(--muted); }
+.vkey { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:.35rem; }
 .vdock-bike { background:var(--ok); }
 .vdock-gap { background:var(--caution); }
 .vdock-flag { background:var(--fault); }

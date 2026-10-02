@@ -530,9 +530,8 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
     polls = lambda count: f"{int(count)} poll" if int(count) == 1 else f"{int(count)} polls"
     flagged = bool(station["is_flagged"])
     title = "Why it is flagged" if flagged else "Why it is not flagged"
-    caveat = ("What the feed cannot say is what is wrong with a flagged dock: it "
-              "may hold a broken bike, be broken itself, or simply be not "
-              "reporting.")
+    caveat = ("The feed cannot say what is wrong with a flagged dock: a broken "
+              "bike, a broken dock, or one not reporting.")
     if "not_renting" in (station["flags"] or ""):
         return {"title": title, "docks": None, "caveat": caveat, "figures": None,
                 "checks": [
@@ -580,8 +579,11 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
         "gap_score": float(station["gap_score"]),
         "idle_min": round(station["idle_minutes"]),
         "staleness": float(station["staleness"]),
+        "rate_per_hour": float(station["rate_per_hour"]),
+        "expected_rentals": float(station["expected_rentals"]),
         "weight_gap": float(weight_gap), "suspicion": suspicion,
         "confidence": float(confidence),
+        "held": held, "min_persist": int(min_persist),
     }
     return {"title": title, "checks": checks, "docks": docks, "caveat": caveat,
             "figures": figures}
@@ -615,20 +617,30 @@ def flag_reasons_html(why, colour):
         for kind, count in (("vdock-bike", figures["bikes"]),
                             (gap_kind, figures["unaccounted"]),
                             ("vdock-free", figures["free"])))
+    key = "".join(
+        f'<span><i class="vkey {kind}"></i>{name} {int(count)}</span>'
+        for kind, name, count in (
+            (gap_kind, "flagged" if figures["flagged"] else UNACCOUNTED_LABEL,
+             figures["unaccounted"]),
+            ("vdock-bike", "bikes", figures["bikes"]),
+            ("vdock-free", "free", figures["free"])))
     docks = card("Unaccounted docks", str(figures["unaccounted"]),
-                 f" of {figures['capacity']}", f'<div class="vdocks">{squares}</div>',
-                 escape(texts["Unaccounted docks"][0]))
+                 f" of {figures['capacity']}",
+                 f'<div class="vdocks">{squares}</div><div class="vdock-key">{key}</div>',
+                 f"gap score {figures['gap_score']:.2f}")
 
     silence = card(
         "Silence", str(figures["idle_min"]), " min since a rental",
         '<div class="vmeter"><i class="vmeter-silence" '
         f'style="width:{percent(figures["staleness"])}"></i></div>',
-        escape(texts["Silence"][0]))
+        f"{figures['expected_rentals']:.1f} expected at "
+        f"{figures['rate_per_hour']:.1f}/hr · staleness {figures['staleness']:.2f}")
 
     from_gap = figures["weight_gap"] * figures["gap_score"]
     from_silence = (1 - figures["weight_gap"]) * figures["staleness"]
     cleared = figures["suspicion"] >= figures["confidence"]
-    held_text, held_met = texts["Persistence"]
+    held_met = figures["held"] >= figures["min_persist"]
+    held = f"{figures['held']} poll" + ("" if figures["held"] == 1 else "s")
     verdict = card(
         "Suspicion", f"{figures['suspicion']:.0%}",
         f" · bar {figures['confidence']:.0%}",
@@ -640,9 +652,11 @@ def flag_reasons_html(why, colour):
         f'{from_gap:.0%}</span><span class="vmeter-silence">silence '
         f'{from_silence:.0%}</span></div>',
         f'<span class="{"vwhy-met" if cleared else "vwhy-unmet"}">'
-        f'{"✓" if cleared else "✗"} {escape(texts["Suspicion"][0])}</span><br>'
+        f'{"✓ clears" if cleared else "✗ below"} the {figures["confidence"]:.0%} '
+        'bar</span><br>'
         f'<span class="{"vwhy-met" if held_met else "vwhy-unmet"}">'
-        f'{"✓" if held_met else "✗"} {escape(held_text)}</span>')
+        f'{"✓" if held_met else "✗"} held {held} · needs '
+        f'{figures["min_persist"]}</span>')
 
     since = (f'<div class="vwhy-since"><span class="vwhy-label">Flagged docks</span> '
              f'{escape(why["docks"])}</div>' if why["docks"] else "")
@@ -686,9 +700,10 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     states = ((history.SLOT_NONE, "no dock", clear),
               (history.SLOT_MECHANICAL, "Mechanical bike", _tint(active.ok, 0.85)),
               (history.SLOT_EBIKE, "Electric bike", _tint(active.note, 0.85)),
-              (history.SLOT_UNACCOUNTED, UNACCOUNTED_LABEL.capitalize(),
+              (history.SLOT_UNACCOUNTED,
+               f"{UNACCOUNTED_LABEL.capitalize()} · {UNACCOUNTED_NOTE}",
                _tint(active.caution, 0.9)),
-              (history.SLOT_FREE, "Free", _tint(active.muted, 0.14)),
+              (history.SLOT_FREE, "Free dock", _tint(active.muted, 0.14)),
               (SLOT_FLAGGED, "Flagged dock", _tint(active.fault, 0.95)))
     names = {code: name for code, name, _ in states}
     flagged_since = flagged_since or {}
@@ -707,10 +722,14 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     scale = [[edge / len(states), colour] for code, _, colour in states
              for edge in (code, code + 1)]
 
+    # The two charts are sized in pixels, with room between them for the lower
+    # one's legend: the legends carry the explanation, so there is no caption.
     strip = min(max(12 * len(slots), 170), 680)
-    bars = 110
+    bars, between = 110, 64
+    plot = strip + bars + between
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
-                        row_heights=[strip, bars], vertical_spacing=0.06)
+                        row_heights=[strip, bars],
+                        vertical_spacing=between / plot)
     # Each cell runs from its own poll to the next, so the x values are edges:
     # one more than there are columns.
     edges = [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)]
@@ -720,7 +739,10 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
         ygap=1, hoverongaps=False,
         hovertemplate="%{x|%H:%M} · slot %{y} · %{text}<extra></extra>"),
         row=1, col=1)
-    for code, name, colour in states[1:]:          # legend swatches only
+    swatches = list(states[1:])                    # legend swatches only
+    if (slots == history.SLOT_NONE).all(axis=0).any():
+        swatches.append((None, "No data · collector off", clear))
+    for code, name, colour in swatches:
         if code == SLOT_FLAGGED and not flagged_since:
             continue
         fig.add_trace(go.Scatter(
@@ -730,19 +752,26 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     middle = moves["bucket"] + pd.Timedelta(minutes=bucket_minutes) / 2
     width = bucket_minutes * 60_000 * 0.8          # bar width is in milliseconds
     fig.add_trace(go.Bar(
-        x=middle, y=moves["rentals"], name="Rentals", width=width,
-        marker_color=active.accent,
+        x=middle, y=moves["rentals"], name="Rentals ↑", width=width,
+        marker_color=active.accent, legend="legend2",
         hovertemplate="%{y} rentals<extra></extra>"), row=2, col=1)
     fig.add_trace(go.Bar(
-        x=middle, y=-moves["returns"], name="Returns", width=width,
-        marker_color=active.past, customdata=moves["returns"],
+        x=middle, y=-moves["returns"], name="Returns ↓", width=width,
+        marker_color=active.past, customdata=moves["returns"], legend="legend2",
         hovertemplate="%{customdata} returns<extra></extra>"), row=2, col=1)
-    fig.update_layout(height=strip + bars + 110, barmode="relative",
-                      hovermode="closest",
-                      legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom",
-                                  traceorder="normal"),
-                      margin=dict(t=40, r=260 if flagged_since else 12, b=34,
-                                  l=54))
+    heading = dict(font=dict(family=themes.font_stack(active.mono), size=11,
+                             color=active.muted))
+    fig.update_layout(
+        height=plot + 62 + 34, barmode="relative", hovermode="closest",
+        legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom",
+                    traceorder="normal",
+                    title=dict(text="Each row is one dock slot, not a numbered "
+                                    "dock   ", **heading)),
+        legend2=dict(orientation="h", x=0, y=bars / plot + 0.012,
+                     yanchor="bottom", traceorder="normal",
+                     title=dict(text=f"Seen per {bucket_minutes} min, at least   ",
+                                **heading)),
+        margin=dict(t=62, r=260 if flagged_since else 12, b=34, l=54))
     # Pinned to the plot's right edge rather than to a time, so the labels do
     # not stretch the time axis out past the last poll.
     for row, text in flag_labels(flagged_since, slots.columns[0]):
@@ -756,7 +785,7 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10):
     fig.update_xaxes(**lines)
     fig.update_yaxes(title_text="dock slot", showgrid=False, row=1, col=1,
                      linecolor=active.line)
-    fig.update_yaxes(title_text=f"per {bucket_minutes} min", row=2, col=1, **lines)
+    fig.update_yaxes(title_text="bikes", row=2, col=1, **lines)
     return fig
 
 

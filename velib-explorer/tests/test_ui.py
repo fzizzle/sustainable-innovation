@@ -341,7 +341,7 @@ def test_station_day_chart_has_one_row_per_dock_slot_and_one_cell_per_poll():
     assert strip.z.shape == (6, 3)
     assert len(strip.x) == 4                    # cell edges: one more than polls
     assert strip.text[0][0] == "Mechanical bike"
-    assert strip.text[1][1] == "Free"           # slot 2's bike was rented at 08:01
+    assert strip.text[1][1] == "Free dock"      # slot 2's bike was rented at 08:01
 
 
 def test_station_day_chart_gives_each_state_its_own_band_of_the_colour_scale():
@@ -361,9 +361,9 @@ def test_station_day_chart_gives_each_state_its_own_band_of_the_colour_scale():
 def test_station_day_chart_draws_returns_below_the_line_but_reads_them_true():
     fig = ui.station_day_figure(*_station_day())
     bars = {trace.name: trace for trace in fig.data if trace.type == "bar"}
-    assert list(bars["Rentals"].y) == [3]
-    assert list(bars["Returns"].y) == [-2]
-    assert list(bars["Returns"].customdata) == [2]       # what the hover shows
+    assert list(bars["Rentals ↑"].y) == [3]
+    assert list(bars["Returns ↓"].y) == [-2]
+    assert list(bars["Returns ↓"].customdata) == [2]     # what the hover shows
 
 
 def test_station_day_header_escapes_what_it_is_given():
@@ -485,16 +485,21 @@ def test_the_evidence_draws_one_square_per_dock_as_the_station_stands():
     0 free."""
     html = ui.flag_reasons_html(_why(), "#F0685C")
     assert html.count('class="vdock ') == 16
-    assert html.count("vdock-bike") == 12
-    assert html.count("vdock-flag") == 4 and "vdock-gap" not in html
+    assert html.count('class="vdock vdock-bike"') == 12
+    assert html.count('class="vdock vdock-flag"') == 4 and "vdock-gap" not in html
     assert ">4<small> of 16</small>" in html
+    # ...and a key beside them, instead of a sentence
+    for entry in ("flagged 4", "bikes 12", "free 0"):
+        assert entry in html
 
 
 def test_an_unflagged_stations_unaccounted_docks_are_not_drawn_as_flagged():
     html = ui.flag_reasons_html(
         _why(is_flagged=False, likelihood=0.52, persistence=1), "#8D939D")
-    assert html.count("vdock-gap") == 4 and "vdock-flag" not in html
+    assert html.count('class="vdock vdock-gap"') == 4 and "vdock-flag" not in html
+    assert "unaccounted 4" in html
     assert html.count("vwhy-unmet") == 2             # below the bar, and too brief
+    assert "✗ below the 75% bar" in html and "✗ held 1 poll · needs 3" in html
 
 
 def test_the_gauge_shows_what_each_signal_adds_and_where_the_bar_is():
@@ -506,6 +511,8 @@ def test_the_gauge_shows_what_each_signal_adds_and_where_the_bar_is():
     assert ">81%<small> · bar 75%</small>" in html
     assert "docks 34%" in html and "silence 48%" in html
     assert html.count("vwhy-met") == 2               # clears the bar, and has held
+    assert "✓ clears the 75% bar" in html and "✓ held 119 polls · needs 3" in html
+    assert "2.9 expected at 5.3/hr · staleness 0.95" in html
 
 
 def test_the_evidence_names_the_flagged_docks_spells_and_the_feeds_limit():
@@ -562,3 +569,30 @@ def test_station_day_chart_knows_its_own_first_poll():
 def test_one_unaccounted_dock_is_singular():
     why = ui.flag_reasons(_why_row(broken_estimate=1), 0.5, 0.75, 3)
     assert why["checks"][0][1].startswith("1 of 16 docks is counted")
+
+
+def test_the_evidence_cards_carry_figures_not_sentences():
+    """The panel was drowning in prose. No card note may run past a short line."""
+    import re
+    html = ui.flag_reasons_html(_why(), "#F0685C")
+    notes = re.findall(r"<p>(.*?)</p>", html)
+    assert notes and all(len(re.sub(r"<[^>]+>", "", note)) <= 60 for note in notes)
+
+
+def test_the_chart_explains_itself_in_its_legends():
+    fig = ui.station_day_figure(*_station_day())
+    names = [trace.name for trace in fig.data if trace.name]
+    assert "Unaccounted · broken or not reporting" in names
+    assert "Free dock" in names and "Rentals ↑" in names and "Returns ↓" in names
+    assert "not a numbered dock" in fig.layout.legend.title.text
+    assert "10 min" in fig.layout.legend2.title.text
+    assert {trace.legend for trace in fig.data if trace.type == "bar"} == {"legend2"}
+    assert "No data" not in names                  # no break in collection here
+
+
+def test_a_break_in_collection_gets_a_legend_entry():
+    from velib import history
+    slots, moves = _station_day()
+    slots.insert(1, pd.Timestamp("2026-10-01T08:00:30Z"), history.SLOT_NONE)
+    names = [trace.name for trace in ui.station_day_figure(slots, moves).data]
+    assert "No data · collector off" in names
