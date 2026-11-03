@@ -398,3 +398,68 @@ single signals = pitch stands):
   currently weighted has not helped" — not "the two-signal detector works."
   No weight, threshold, or parameter was adjusted after seeing these numbers
   in order to make this look better.
+
+## 2026-11-03: rolling backtest over 1–4 Oct 2026 (supersedes the readings above as the headline)
+
+`velib.backtest.rolling_backtest` replays `validate.evaluate` at 12 cut-offs,
+6 h apart, from 12 h after the first poll to the last one. At each cut-off the
+snapshots, inferred events and rates use only data at or before it, and the
+labels are each station's latest reading as of the cut-off. Data: Lyon
+snapshots 2026-10-01 10:00 to 2026-10-04 19:10 UTC, 4,853 polls, 465
+stations. Same detector, `weight_gap=0.5`, `k=20`.
+
+```
+$ python3 -m velib.backtest
+                          cutoff  combined  gap only  staleness only  random
+2026-10-01 22:00:43.567769+00:00      0.80      0.90            0.00   0.329
+2026-10-02 04:00:43.567769+00:00      0.60      0.95            0.10   0.275
+2026-10-02 10:00:43.567769+00:00      0.50      0.75            0.05   0.289
+2026-10-02 16:00:43.567769+00:00      1.00      1.00            0.30   0.664
+2026-10-02 22:00:43.567769+00:00      0.75      1.00            0.35   0.490
+2026-10-03 04:00:43.567769+00:00      0.60      0.90            0.10   0.359
+2026-10-03 10:00:43.567769+00:00      0.55      0.85            0.15   0.339
+2026-10-03 16:00:43.567769+00:00      0.80      1.00            0.30   0.541
+2026-10-03 22:00:43.567769+00:00      0.70      0.95            0.25   0.390
+2026-10-04 04:00:43.567769+00:00      0.55      0.85            0.10   0.341
+2026-10-04 10:00:43.567769+00:00      0.65      0.90            0.35   0.345
+2026-10-04 16:00:43.567769+00:00      0.80      0.95            0.25   0.544
+
+                 mean precision@20   mean lift per cut-off
+combined              0.692               1.743
+gap only              0.917               2.373
+staleness only        0.192               0.449
+random                0.409               1.000
+```
+
+With `--alpha 0.5` (a prior ten times weaker): combined 0.712 (lift 1.786),
+gap only 0.921 (2.386), staleness only 0.288 (0.694).
+
+### Reading
+
+- **The dock gap alone works, at every cut-off.** It beat random at all 12
+  and was never below the blend (tied once, at 16:00 on 2 Oct). Its worst
+  cut-off was 0.75 against a random 0.29.
+- **The blend does not clear the bar.** Its mean lift (1.74) passes 1.5, but
+  it never beats the gap alone, which the "pitch stands" verdict requires.
+- **Staleness is below random, and not only because of the prior.** The
+  earlier verdict blamed `alpha = 5.0` swamping thin data. With four days of
+  data and with `alpha = 0.5`, staleness still scores below chance (lift
+  0.45 and 0.69). alpha 0.5 was run to test that explanation, not to tune:
+  no parameter was changed on the strength of it.
+- **The base rate moves with the time of day,** from 0.28 at 04:00 to 0.66
+  at 16:00, so a single precision figure means little without its random.
+
+### Caveats
+
+The 12 cut-offs are not independent trials: a bike that stays broken counts
+at several. Lyon only; Paris still cannot be validated. The dock gap shares
+part of its arithmetic with Lyon's label, so on Lyon it is partly a
+reconstruction of what it is scored against (see the build log: the identity
+holds for 63% of stations).
+
+### Consequence
+
+On this evidence the app now defaults to the dock gap alone
+(`weight_gap = 1.0` on the Broken bikes and Live map pages). The slider
+remains, and `detect.DEFAULT_WEIGHT_GAP` stays 0.5 so the `combined` rows in
+this log keep measuring the same thing.
