@@ -373,8 +373,9 @@ def collection_panel():
 # --------------------------------------------------------------------------- #
 
 def theme():
-    """The active theme: whichever was last picked in the sidebar."""
-    return themes.load_choice(config.THEME_FILE)
+    """The active theme. The app has one look; the others stay in velib.themes
+    but are not offered."""
+    return themes.THEMES[themes.DEFAULT]
 
 
 def metric_colors():
@@ -462,7 +463,7 @@ def live_tooltip_style():
         "border": f"1px solid {active.line}", "borderRadius": active.radius,
         "padding": "11px 13px 12px",
         "fontFamily": themes.font_stack(active.body), "fontSize": "12.5px",
-        "lineHeight": "1.5", "boxShadow": "0 8px 24px rgba(0,0,0,.45)",
+        "lineHeight": "1.5", "boxShadow": "0 4px 14px rgba(28,43,51,.18)",
     }
 
 
@@ -475,20 +476,17 @@ def live_tooltip_template():
     stations have are switched with a display:{...} value, not by omitting HTML.
     """
     active = theme()
-    mono = f"font-family:{themes.font_stack(active.mono)}"
-    section = (f'<div style="{mono};font-size:9.5px;letter-spacing:.16em;'
-               f'text-transform:uppercase;color:{active.muted};'
+    section = (f'<div style="font-size:11px;font-weight:600;color:{active.muted};'
                f'border-top:1px solid {active.line};'
                'margin-top:9px;padding-top:8px;margin-bottom:3px">%s</div>')
-    num = (f'<td style="{mono};text-align:right;padding-right:9px;'
+    num = ('<td style="text-align:right;padding-right:9px;font-weight:600;'
            'font-variant-numeric:tabular-nums;color:%s">%s</td>')
     label = f'<td style="color:{active.muted};padding-right:14px">%s</td>'
     text = f'<td style="color:{active.text}">%s</td>'
     table = '<table style="border-collapse:collapse">%s</table>'
     return "".join([
         '<div style="font-weight:600;font-size:13.5px">{station_name}</div>',
-        f'<div style="{mono};font-size:10.5px;letter-spacing:.08em;'
-        'text-transform:uppercase;color:{tip_color}">{tip_status}</div>',
+        '<div style="font-size:12px;color:{tip_color}">{tip_status}</div>',
         section % "{capacity} docks",
         table % "".join([
             "<tr>", num % (active.text, "{bikes}"), text % "bikes available", "</tr>",
@@ -526,12 +524,12 @@ def live_tooltip_fields(row):
     out_of_service = "not_renting" in flags
     unaccounted = int(row["broken_estimate"])
     if out_of_service:
-        status, color = "Out of service · not renting", active.muted
+        status, color = "Out of service (not renting)", active.muted
     elif row["is_flagged"]:
-        status = f"Flagged · {docks_label(unaccounted)} · suspicion {row['pct']}%"
+        status = f"Flagged: {docks_label(unaccounted)} unaccounted, suspicion {row['pct']}%"
         color = active.fault
     else:
-        status, color = f"Below the bar · suspicion {row['pct']}%", active.muted
+        status, color = f"Not flagged, suspicion {row['pct']}%", active.muted
     gap = row["gap"]
     free = "–" if pd.isna(gap) else str(int(row["capacity"]) - int(row["bikes"]) - int(gap))
     # The day's total always comes with its window: the collector may only have
@@ -541,13 +539,13 @@ def live_tooltip_fields(row):
         today, today_note = "–", "no usable polls yet today"
     else:
         today = str(int(row["day_rentals"]))
-        today_note = f"since {pd.Timestamp(since):%H:%M} UTC"
+        today_note = f"since {config.local(since):%H:%M}"
     return pd.Series({
         "tip_status": status,
         "tip_color": color,
         "tip_free": free,
         "tip_unaccounted": str(unaccounted),
-        "tip_gap_color": active.caution if unaccounted else active.text,
+        "tip_gap_color": active.fault if unaccounted else active.text,
         "tip_over_display": "block" if "negative_gap" in flags else "none",
         "tip_today": today,
         "tip_today_note": today_note,
@@ -599,6 +597,9 @@ def _since(began, first_poll=None, now=None):
     """"since 17:03", or "since at least 00:00" for a spell already under way at
     the first poll the panel can see: it began some unknown time before. A spell
     that began on an earlier day than `now` carries its date."""
+    began = config.local(began)
+    now = None if now is None else config.local(now)
+    first_poll = None if first_poll is None else config.local(first_poll)
     earlier_day = now is not None and began.date() != now.date()
     when = f"{began:%d %b %H:%M}" if earlier_day else f"{began:%H:%M}"
     return f"since {'at least ' if began == first_poll else ''}{when}"
@@ -849,7 +850,9 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10,
                             vertical_spacing=between / plot)
     # Each cell runs from its own poll to the next, so the x values are edges:
     # one more than there are columns.
-    edges = [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)]
+    # Drawn in Paris time: plotly shows a timestamp's own wall-clock time.
+    edges = list(config.local(pd.DatetimeIndex(
+        [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)])))
     fig.add_trace(go.Heatmap(
         x=edges, y=list(grid.index), z=grid.to_numpy(), text=cells.to_numpy(),
         zmin=-0.5, zmax=len(states) - 0.5, colorscale=scale, showscale=False,
@@ -886,7 +889,7 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10,
             x=quiet["minutes"] / 60, y=list(quiet.index), orientation="h",
             marker=dict(color=colours), customdata=notes, showlegend=False,
             hovertemplate="%{customdata}<extra></extra>"), row=1, col=2)
-    middle = moves["bucket"] + pd.Timedelta(minutes=bucket_minutes) / 2
+    middle = config.local(moves["bucket"] + pd.Timedelta(minutes=bucket_minutes) / 2)
     width = bucket_minutes * 60_000 * 0.8          # bar width is in milliseconds
     fig.add_trace(go.Bar(
         x=middle, y=moves["rentals"], name="Rentals ↑", width=width,
@@ -1020,23 +1023,9 @@ def _sync_native_theme(active):
     return changed
 
 
-def _theme_picker(active):
-    keys = list(themes.THEMES)
-
-    def save():
-        themes.save_choice(config.THEME_FILE, st.session_state["theme_choice"])
-
-    with st.sidebar:
-        st.radio("Theme", keys, index=keys.index(active.key), horizontal=True,
-                 format_func=lambda key: themes.THEMES[key].name,
-                 key="theme_choice", on_change=save)
-        st.caption(active.blurb)
-
-
 def apply_theme():
-    """Apply the active theme: Streamlit's own options, the CSS, the Plotly
-    default template and the sidebar picker. Call once at the top of every page,
-    right after set_page_config."""
+    """Apply the theme: Streamlit's own options, the CSS and the Plotly default
+    template. Call once at the top of every page, right after set_page_config."""
     import plotly.io as pio
     active = theme()
     if _sync_native_theme(active):
@@ -1045,7 +1034,6 @@ def apply_theme():
     base = "plotly_dark" if active.base == "dark" else "plotly_white"
     pio.templates.default = f"{base}+velib"
     st.markdown(themes.css(active), unsafe_allow_html=True)
-    _theme_picker(active)
 
 
 def masthead(title, kicker="Vélib′ · field monitor", standfirst=None, live=None):
@@ -1061,3 +1049,47 @@ def masthead(title, kicker="Vélib′ · field monitor", standfirst=None, live=N
         parts.append(f'<p class="vmast-standfirst">{standfirst}</p>')
     parts.append('</div>')
     st.markdown("\n".join(parts), unsafe_allow_html=True)
+
+
+def page_header(title, scope=None, lede=None):
+    """The page header: its title, the data it shows, and optionally the one
+    sentence a reader should take away."""
+    scope_html = f'<span class="vhead-scope">{scope}</span>' if scope else ""
+    st.markdown(f'<div class="vhead"><h1 class="vhead-title">{title}</h1>'
+                f'{scope_html}</div>', unsafe_allow_html=True)
+    if lede:
+        st.markdown(f'<p class="vhead-lede">{lede}</p>', unsafe_allow_html=True)
+
+
+def _count(value):
+    return 0 if pd.isna(value) else max(int(value), 0)
+
+
+def dock_strip_html(mechanical, ebike, free, unaccounted):
+    """One cell per dock: mechanical bikes, electric bikes, free docks, then the
+    docks the feed does not account for."""
+    cells = (['<i class="m"></i>'] * _count(mechanical)
+             + ['<i class="e"></i>'] * _count(ebike)
+             + ['<i class="f"></i>'] * _count(free)
+             + ['<i class="u"></i>'] * _count(unaccounted))
+    return f'<div class="vstrip">{"".join(cells)}</div>'
+
+
+DOCK_KEY_HTML = ('<div class="vkeyrow"><span><i class="m"></i>Mechanical bike</span>'
+                 '<span><i class="e"></i>Electric bike</span>'
+                 '<span><i class="f"></i>Free dock</span>'
+                 f'<span><i class="u"></i>Unaccounted ({UNACCOUNTED_NOTE})</span></div>')
+
+
+def round_list_html(rows):
+    """The round as a numbered list, each station with its dock strip. `rows`
+    holds station_name, mechanical, ebike, docks_free, gap and capacity."""
+    items = []
+    for n, row in enumerate(rows.itertuples(), start=1):
+        gap = _count(row.gap)
+        items.append(
+            f'<li><span class="n">{n}</span><span class="name">{row.station_name}</span>'
+            f'<span class="gap">{gap}<small>of {int(row.capacity)} docks</small></span>'
+            f'<div class="strip">{dock_strip_html(row.mechanical, row.ebike, row.docks_free, gap)}'
+            '</div></li>')
+    return f'<ol class="vround">{"".join(items)}</ol>'

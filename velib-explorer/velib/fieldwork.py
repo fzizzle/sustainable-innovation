@@ -36,7 +36,9 @@ def build_walk(ranked, n_top=10, n_control=10, seed=None):
         return (pd.DataFrame(columns=list(SHEET_COLUMNS)),
                 pd.DataFrame(columns=list(KEY_COLUMNS)))
 
-    ordered = ranked.sort_values("score", ascending=False).reset_index(drop=True)
+    # Already worst first (detect.rank_stations); re-sorting on score would put
+    # the out-of-service stations it demotes back on the round.
+    ordered = ranked.reset_index(drop=True)
     top = ordered.head(n_top).assign(group="top", rank=range(1, min(n_top, len(ordered)) + 1))
 
     remainder = ordered.iloc[len(top):]

@@ -57,7 +57,7 @@ def test_snapshot_mtime_is_zero_for_a_missing_city(tmp_path, monkeypatch):
 
 def test_snapshot_mtime_reflects_written_files(tmp_path, monkeypatch):
     monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path)
-    frame = pd.DataFrame([_snap_row("2026-10-01T08:00Z", "1", 48.863, 2.343)],
+    frame = pd.DataFrame([_snap_row("2026-10-01T08:00+02:00", "1", 48.863, 2.343)],
                          columns=list(feeds.SNAPSHOT_COLUMNS))
     poller.append_snapshot(frame)
     assert ui.snapshot_mtime("paris") > 0.0
@@ -66,8 +66,8 @@ def test_snapshot_mtime_reflects_written_files(tmp_path, monkeypatch):
 def test_load_focus_data_clips_to_the_box(tmp_path, monkeypatch):
     monkeypatch.setattr(poller, "SNAPSHOT_DIR", tmp_path)
     frame = pd.DataFrame([
-        _snap_row("2026-10-01T08:00Z", "inside", 48.8636, 2.3426),   # Les Halles
-        _snap_row("2026-10-01T08:00Z", "outside", 48.847, 2.33),     # south, out
+        _snap_row("2026-10-01T08:00+02:00", "inside", 48.8636, 2.3426),   # Les Halles
+        _snap_row("2026-10-01T08:00+02:00", "outside", 48.847, 2.33),     # south, out
     ], columns=list(feeds.SNAPSHOT_COLUMNS))
     poller.append_snapshot(frame)
     focus = (48.860, 48.872, 2.338, 2.356)
@@ -136,12 +136,11 @@ def test_heat_ramp_runs_calm_to_caution_to_fault():
 
 
 def test_heat_ramp_blends_between_its_stops():
-    """Pinned to one theme so the arithmetic is checked against real numbers."""
-    themes.save_choice(config.THEME_FILE, "nocturne")
+    """Checked against the app's theme, so the arithmetic meets real numbers."""
     colours = ui.heat_columns(pd.Series([0.0, 0.25, 1.0]))
-    assert colours.loc[0].tolist() == [43, 158, 115]
-    assert colours.loc[1].tolist() == [137, 170, 89]     # halfway calm -> caution
-    assert colours.loc[2].tolist() == [242, 97, 79]
+    assert colours.loc[0].tolist() == [94, 156, 108]
+    assert colours.loc[1].tolist() == [135, 139, 61]     # halfway calm -> caution
+    assert colours.loc[2].tolist() == [199, 55, 47]
 
 
 def test_heat_ramp_clamps_and_draws_a_missing_score_as_healthy():
@@ -194,7 +193,7 @@ def _tip_row(**over):
            "broken_estimate": 4, "persistence": 119, "idle_min": 33,
            "rate_per_hour": 5.3, "expected_rentals": 2.9,
            "day_rentals": 37,
-           "day_since": pd.Timestamp("2026-10-01T08:02Z")}
+           "day_since": pd.Timestamp("2026-10-01T08:02+02:00")}
     row.update(over)
     return row
 
@@ -221,7 +220,7 @@ def test_tooltip_explains_the_suspicion_in_labelled_rows():
 def test_tooltip_for_a_station_below_the_bar_is_not_called_flagged():
     html = ui.live_tooltip_html(_tip_row(is_flagged=False, pct=40))
     assert "Flagged" not in html
-    assert "Below the bar" in html
+    assert "Not flagged" in html
 
 
 def test_tooltip_for_an_out_of_service_station_drops_the_suspicion_rows():
@@ -266,10 +265,10 @@ def test_tooltip_hides_rather_than_omits_the_optional_sections():
     assert closed["tip_signals_display"] == "none"
 
 
-def test_the_picked_theme_drives_every_colour_helper():
-    assert ui.theme().key == themes.DEFAULT
-    themes.save_choice(config.THEME_FILE, "papier")
-    papier = themes.THEMES["papier"]
+def test_the_app_theme_drives_every_colour_helper():
+    """The app has one look, whatever was once saved as a choice."""
+    themes.save_choice(config.THEME_FILE, "nocturne")
+    papier = themes.THEMES[themes.DEFAULT]
     assert ui.theme() is papier
     hot = ui.heat_columns(pd.Series([1.0])).loc[0].tolist()
     assert hot == list(themes.rgb(papier.fault))
@@ -277,14 +276,13 @@ def test_the_picked_theme_drives_every_colour_helper():
     assert ui.metric_colors()["empty_pct"] == papier.caution
     assert ui.source_color_map()[ui.SOURCE_LABELS["live"]] == papier.ok
     assert ui.bar_column("Score", 5)["type_config"]["color"] == papier.fault
-    assert ui.rgba(papier.ground, 220) == [244, 241, 234, 220]
+    assert ui.rgba(papier.ground, 220) == [232, 236, 235, 220]
 
 
-def test_the_tooltip_card_follows_the_picked_theme():
+def test_the_tooltip_card_follows_the_app_theme():
     """deck.gl draws the tooltip outside the page stylesheet, so its colours are
     written into the markup and must come from the active theme."""
-    themes.save_choice(config.THEME_FILE, "papier")
-    papier = themes.THEMES["papier"]
+    papier = themes.THEMES[themes.DEFAULT]
     style = ui.live_tooltip_style()
     assert (style["backgroundColor"], style["color"]) == (papier.surface, papier.text)
     assert ui.live_tooltip_fields(_tip_row())["tip_color"] == papier.fault
@@ -297,7 +295,7 @@ def test_tooltip_shows_the_days_rentals_and_since_when_they_were_counted():
     at noon."""
     html = ui.live_tooltip_html(_tip_row())
     assert f'>37</td><td style="color:{ui.theme().text}">rentals seen' in html
-    assert "since 08:02 UTC" in html
+    assert "since 08:02" in html
 
 
 def test_tooltip_says_so_when_no_rentals_could_be_counted_that_day():
@@ -320,14 +318,14 @@ def _station_day():
     """Six docks over three polls: one rental, then one return."""
     from velib import history
     docks = pd.DataFrame({
-        "ts": pd.to_datetime(["2026-10-01T08:00Z", "2026-10-01T08:01Z",
-                              "2026-10-01T08:02Z"]),
+        "ts": pd.to_datetime(["2026-10-01T08:00+02:00", "2026-10-01T08:01+02:00",
+                              "2026-10-01T08:02+02:00"]),
         "mechanical": [2, 1, 2], "ebike": [1, 1, 1], "free": [2, 3, 2],
         "unaccounted": [1, 1, 1], "capacity": [6, 6, 6],
         "is_renting": [True, True, True],
     }, columns=list(history.DOCK_COLUMNS))
     moves = pd.DataFrame({
-        "bucket": pd.to_datetime(["2026-10-01T08:00Z"]),
+        "bucket": pd.to_datetime(["2026-10-01T08:00+02:00"]),
         "rentals": [3], "returns": [2], "uncounted": [0],
     }, columns=list(history.ACTIVITY_COLUMNS))
     return history.slot_history(docks), moves
@@ -346,8 +344,7 @@ def test_station_day_chart_has_one_row_per_dock_slot_and_one_cell_per_poll():
 
 def test_station_day_chart_gives_each_state_its_own_band_of_the_colour_scale():
     """Six states, so state k must own k/6..(k+1)/6 and land in the middle."""
-    themes.save_choice(config.THEME_FILE, "papier")
-    papier = themes.THEMES["papier"]
+    papier = themes.THEMES[themes.DEFAULT]
     strip = ui.station_day_figure(*_station_day()).data[0]
     assert (strip.zmin, strip.zmax) == (-0.5, 5.5)
     bands = {round(edge * 6): colour for edge, colour in strip.colorscale[::2]}
@@ -384,9 +381,9 @@ def test_docks_label_counts_in_plain_words():
 
 def test_a_flagged_stations_tooltip_says_how_many_docks_are_flagged():
     fields = ui.live_tooltip_fields(_tip_row())               # 4 unaccounted
-    assert fields["tip_status"] == "Flagged · 4 docks · suspicion 81%"
+    assert fields["tip_status"] == "Flagged: 4 docks unaccounted, suspicion 81%"
     one = ui.live_tooltip_fields(_tip_row(broken_estimate=1, gap=1))
-    assert one["tip_status"] == "Flagged · 1 dock · suspicion 81%"
+    assert one["tip_status"] == "Flagged: 1 dock unaccounted, suspicion 81%"
 
 
 def test_a_station_below_the_bar_has_no_flagged_docks_to_report():
@@ -421,7 +418,7 @@ def test_station_day_chart_flags_nothing_on_a_station_that_is_not_flagged():
 
 def test_neighbouring_flagged_docks_that_began_together_share_one_label():
     """Four rows nine pixels apart cannot each carry a line of text."""
-    ten, five = pd.Timestamp("2026-10-01T10:00Z"), pd.Timestamp("2026-10-01T17:03Z")
+    ten, five = pd.Timestamp("2026-10-01T10:00+02:00"), pd.Timestamp("2026-10-01T17:03+02:00")
     labels = ui.flag_labels({7: ten, 8: ten, 9: ten, 10: ten, 15: five, 2: ten})
     assert labels == [(2, "◀ flagged since 10:00"),
                       (8.5, "◀ 4 docks flagged since 10:00"),
@@ -437,7 +434,7 @@ def _why_row(**over):
 
 
 def test_a_flagged_station_is_explained_by_the_rule_that_flagged_it():
-    ten, five = pd.Timestamp("2026-10-01T10:00Z"), pd.Timestamp("2026-10-01T17:03Z")
+    ten, five = pd.Timestamp("2026-10-01T10:00+02:00"), pd.Timestamp("2026-10-01T17:03+02:00")
     why = ui.flag_reasons(_why_row(), weight_gap=0.5, confidence=0.75, min_persist=3,
                           flagged_since={7: ten, 8: ten, 9: ten, 15: five})
     assert why["title"] == "Why it is flagged"
@@ -475,7 +472,7 @@ def test_an_out_of_service_station_is_explained_as_never_flagged():
 
 
 def _why(**over):
-    ten = pd.Timestamp("2026-10-01T10:00Z")
+    ten = pd.Timestamp("2026-10-01T10:00+02:00")
     return ui.flag_reasons(_why_row(**over), weight_gap=0.5, confidence=0.75,
                            min_persist=3, flagged_since={7: ten, 8: ten})
 
@@ -547,7 +544,7 @@ def test_a_spell_that_began_before_the_days_first_poll_is_since_at_least():
     """The panel only looks at one UTC day. A dock unaccounted for at the first
     poll has been so for an unknown time before it; say so instead of implying
     it started at midnight."""
-    first, later = pd.Timestamp("2026-10-02T00:00Z"), pd.Timestamp("2026-10-02T03:01Z")
+    first, later = pd.Timestamp("2026-10-02T00:00+02:00"), pd.Timestamp("2026-10-02T03:01+02:00")
     since = {2: first, 3: first, 9: later}
     assert ui.flag_labels(since, first) == [
         (2.5, "◀ 2 docks flagged since at least 00:00"),
@@ -593,7 +590,7 @@ def test_the_chart_explains_itself_in_its_legends():
 def test_a_break_in_collection_gets_a_legend_entry():
     from velib import history
     slots, moves = _station_day()
-    slots.insert(1, pd.Timestamp("2026-10-01T08:00:30Z"), history.SLOT_NONE)
+    slots.insert(1, pd.Timestamp("2026-10-01T08:00:30+02:00"), history.SLOT_NONE)
     names = [trace.name for trace in ui.station_day_figure(slots, moves).data]
     assert "No data · collector off" in names
 
@@ -601,7 +598,7 @@ def test_a_break_in_collection_gets_a_legend_entry():
 def _split_timeline():
     """One poll: the 1er has 10 station-readings, all empty; the 5e has 30, none."""
     return pd.DataFrame({
-        "ts": pd.to_datetime(["2026-01-01T08:00Z"] * 2), "arr": [1, 5],
+        "ts": pd.to_datetime(["2026-01-01T08:00+02:00"] * 2), "arr": [1, 5],
         "obs": [10, 30], "empty_pct": [100.0, 0.0], "full_pct": [0.0, 10.0]})
 
 
@@ -633,7 +630,7 @@ def test_station_tables_are_filtered_not_collapsed():
 
 
 def test_tables_built_before_the_split_pass_through_untouched():
-    old = pd.DataFrame({"ts": pd.to_datetime(["2026-01-01T08:00Z"]), "obs": [4],
+    old = pd.DataFrame({"ts": pd.to_datetime(["2026-01-01T08:00+02:00"]), "obs": [4],
                         "empty_pct": [1.0], "full_pct": [2.0]})
     assert ui.collapse_arrondissements(old, "timeline", (1,)).equals(old)
 
@@ -656,7 +653,7 @@ def _station_day_with_silence():
     silence = pd.DataFrame({
         "state": [history.SLOT_MECHANICAL, history.SLOT_FREE, history.SLOT_EBIKE,
                   history.SLOT_UNACCOUNTED, history.SLOT_FREE, history.SLOT_FREE],
-        "since": pd.to_datetime(["2026-09-30T20:00Z"] + ["2026-10-01T08:00Z"] * 5),
+        "since": pd.to_datetime(["2026-09-30T20:00+02:00"] + ["2026-10-01T08:00+02:00"] * 5),
         "minutes": [722, 1, 2, 2, 2, 2],
         "open_ended": [True, False, False, False, False, False],
         "passed_over": [40, 0, 1, 0, 0, 0],
@@ -697,13 +694,13 @@ def test_without_silence_the_chart_is_as_it_was():
 
 
 def test_a_spell_from_an_earlier_day_is_dated():
-    yesterday = pd.Timestamp("2026-09-30T17:03Z")
-    now = pd.Timestamp("2026-10-01T08:02Z")
+    yesterday = pd.Timestamp("2026-09-30T17:03+02:00")
+    now = pd.Timestamp("2026-10-01T08:02+02:00")
     assert ui.flag_labels({4: yesterday}, None, now) == [
         (4, "◀ flagged since 30 Sep 17:03")]
     assert ui.flag_labels({4: yesterday}, yesterday, now) == [
         (4, "◀ flagged since at least 30 Sep 17:03")]
-    assert ui.flag_labels({4: pd.Timestamp("2026-10-01T07:00Z")}, None, now) == [
+    assert ui.flag_labels({4: pd.Timestamp("2026-10-01T07:00+02:00")}, None, now) == [
         (4, "◀ flagged since 07:00")]
 
 

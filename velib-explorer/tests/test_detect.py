@@ -306,3 +306,33 @@ def test_certainty_frame_persistence_respects_as_of():
                    snap(2, bikes=5, docks=10, capacity=20, station="1")])
     cf = detect.certainty_frame(snaps, rentals.infer_events(snaps), {}, as_of=T0)
     assert int(cf.iloc[0]["persistence"]) == 1   # only the first poll is <= T0
+
+
+def test_the_round_orders_by_absolute_gap_not_by_bikes_at_risk():
+    """A full station with a small gap must not outrank a near-empty one with a
+    large gap. Under gap_score x suspect_bikes it did: Lyon's backtest found
+    fewer disabled bikes on the round that way than ordering by the gap."""
+    rows = []
+    for m in range(0, 61, 10):
+        rows.append(snap(m, 50, 6, capacity=60, station="full"))     # gap 4
+        rows.append(snap(m, 3, 7, capacity=30, station="drained"))   # gap 20
+    snaps = frame(rows)
+    ranked = detect.rank_stations(snaps, rentals.infer_events(snaps), {},
+                                  weight_gap=1.0)
+    assert ranked["station_id"].tolist() == ["drained", "full"]
+    assert ranked["score"].tolist() == [20.0, 4.0]
+
+
+def test_out_of_service_stations_go_after_every_renting_one():
+    """A station that is not renting is not a mechanic's round stop in the same
+    sense, and on Lyon such stations rarely hold a disabled bike. It stays in
+    the frame, flagged, but below the renting stations."""
+    rows = []
+    for m in range(0, 61, 10):
+        rows.append(snap(m, 3, 7, capacity=30, station="closed", renting=False))
+        rows.append(snap(m, 7, 11, capacity=20, station="open"))      # gap 2
+    snaps = frame(rows)
+    ranked = detect.rank_stations(snaps, rentals.infer_events(snaps), {},
+                                  weight_gap=1.0)
+    assert ranked["station_id"].tolist() == ["open", "closed"]
+    assert "not_renting" in ranked.iloc[1]["flags"]

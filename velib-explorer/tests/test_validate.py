@@ -189,3 +189,13 @@ def test_evaluate_lift_is_relative_to_the_random_row():
                               {("hit", 8): 6.0, ("miss", 8): 6.0}, k=1)
     random_row = table[table["method"] == "random"].iloc[0]
     assert random_row["lift_over_random"] == pytest.approx(1.0)
+
+
+def test_units_at_k_counts_the_disabled_bikes_the_round_reaches():
+    ranked = pd.DataFrame({"station_id": ["a", "b", "c"]})
+    labels = pd.DataFrame({"station_id": ["a", "b", "c"],
+                           "disabled_bikes": [3, 0, 5],
+                           "has_disabled": [True, False, True]})
+    assert validate.units_at_k(ranked, labels, k=2) == 3
+    assert validate.units_at_k(ranked, labels, k=3) == 8
+    assert validate.units_at_k(ranked.iloc[:0], labels, k=2) == 0

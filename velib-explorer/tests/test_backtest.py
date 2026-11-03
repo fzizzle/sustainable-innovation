@@ -59,3 +59,31 @@ def test_cutoffs_before_any_data_are_skipped():
         end=pd.Timestamp(T0 - timedelta(hours=1)), freq="30min", k=1)
     assert out.empty
     assert list(out.columns) == list(backtest.COLUMNS)
+
+
+def test_orderings_are_scored_at_each_cutoff():
+    snaps, events = build()
+    out = backtest.compare_orderings(
+        snaps, events, [pd.Timestamp(T0 + timedelta(minutes=30))], k=1)
+    assert set(out["ordering"]) == set(backtest.ORDERINGS)
+    assert list(out.columns) == list(backtest.ORDERING_COLUMNS)
+    current = out.set_index("ordering").loc[backtest.CURRENT_ORDERING]
+    assert current["precision"] == 1.0 and current["units"] == 3
+
+
+def test_the_sweep_scores_each_weight_at_each_cutoff():
+    snaps, events = build()
+    cutoffs = [pd.Timestamp(T0 + timedelta(minutes=m)) for m in (30, 60)]
+    out = backtest.sweep_over_time(snaps, events, cutoffs, weights=(0.0, 1.0), k=1)
+    assert len(out) == 4
+    assert list(out.columns) == list(backtest.SWEEP_COLUMNS)
+
+
+def test_the_report_is_saved_where_the_page_reads_it(tmp_path):
+    snaps, events = build()
+    paths = backtest.save_report(snaps, events, tmp_path, freq="30min",
+                                 sweep_freq="30min", warmup=pd.Timedelta(0),
+                                 weights=(0.0, 1.0), k=1)
+    assert set(paths) == {"cutoffs", "orderings", "sweep"}
+    for path in paths.values():
+        assert path.parent == tmp_path and not pd.read_parquet(path).empty

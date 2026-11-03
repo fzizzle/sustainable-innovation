@@ -463,3 +463,63 @@ On this evidence the app now defaults to the dock gap alone
 (`weight_gap = 1.0` on the Broken bikes and Live map pages). The slider
 remains, and `detect.DEFAULT_WEIGHT_GAP` stays 0.5 so the `combined` rows in
 this log keep measuring the same thing.
+
+## 2026-11-03: Task 8: the round's order, and out-of-service stations
+
+Two design questions left open by the final branch review (build log, 29 Sep):
+(a) should not-renting stations be demoted or separated, and (b) should the
+round be ordered by absolute gap, gap share or gap × exposure?
+
+**Method.** Candidate orderings at `weight_gap = 1.0`, scored at 24 cut-offs 3 h
+apart on Lyon. The choice was made on the 1–2 Oct cut-offs and confirmed on
+3–4 Oct; no candidate was added or changed after looking at the 3–4 Oct
+figures. Besides precision@20, each round is scored on *units*: the disabled
+bikes it reaches (sum of `disabled_bikes` over its 20 stations).
+
+```
+                                   1-2 Oct (choose)   3-4 Oct (confirm)
+order                               prec    units      prec    units
+gap_score x suspect_bikes (old)     0.889   48.8       0.903   52.4
+absolute gap                        0.900   55.2       0.923   59.1
+gap share of capacity               0.861   47.7       0.870   51.7
+gap^2 / capacity                    0.900   54.0       0.903   57.3
+gap_score (saturating at 12) x sb   0.889   49.9       0.903   52.7
+random                              0.414   13.8       0.410   13.3
+```
+
+Ordering by absolute gap reaches about 13% more disabled bikes per round on
+both halves, at equal or better precision. The old score multiplied by
+`suspect_bikes`, so a full station with a small gap outranked a drained one
+with a large gap (Paris, at the last poll: André Mazet, 50 bikes and a 4-dock
+gap, ranked 2nd, above Saint-Placide, 3 bikes and a 23-dock gap).
+
+Not-renting stations among the rankable ones held a disabled bike at a rate of
+0.08 (1–2 Oct) and 0.18 (3–4 Oct), against about 0.41 overall. Taking them off
+the round changed precision by at most 0.006.
+
+**Change.** `detect.rank_stations` now scores
+
+    score = weight_gap * max(gap, 0) + (1 - weight_gap) * staleness * suspect_bikes
+
+which is the absolute gap at the default `weight_gap = 1`, and sorts renting
+stations before not-renting ones. The Broken bikes page lists not-renting
+stations apart from the round, and the field walk keeps the ranking's order.
+
+**Effect on the logged series.** `combined` (`weight_gap = 0.5`) now measures a
+different score, and `gap only` re-sorts it, so its ties fall differently.
+`python3 -m velib.backtest` after the change:
+
+```
+                 mean precision@20   mean lift per cut-off
+combined              0.567               1.423
+gap only              0.904               2.334
+staleness only        0.192               0.449
+random                0.409               1.000
+```
+
+The new blend is weaker than the old one (0.692) because its two terms are
+now on their natural scales: `staleness × suspect_bikes` runs to tens of bikes
+where the gap is usually a handful of docks, so at `weight_gap = 0.5` staleness
+dominates. The slider is a weight between two counts, not a 50/50 mix. The
+default, the gap alone, is unaffected: precision 0.911 and 0.920 on the two
+halves at 3-hourly cut-offs, as in the table above.

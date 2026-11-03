@@ -74,6 +74,19 @@ class Theme:
 
 THEMES = {theme.key: theme for theme in (
     Theme(
+        key="zinc", name="Zinc",
+        blurb="Light working surface. Colour only where it means something.",
+        base="light",
+        ground="#E8ECEB", surface="#FFFFFF", raised="#DCE2E1", line="#C5CDCF",
+        text="#1C2B33", muted="#56656C",
+        accent="#1C2B33", ok="#3C8D4E", calm="#5E9C6C", caution="#B07A0E",
+        fault="#C7372F", note="#2F74B5", past="#7A858A",
+        display=("IBM Plex Sans", "sans-serif"), body=("IBM Plex Sans", "sans-serif"),
+        mono=("IBM Plex Mono", "monospace"),
+        display_weight=600, display_case="none", display_tracking="-.01em",
+        title_size="1.75rem", standfirst_style="normal",
+        radius="4px", atmosphere=False),
+    Theme(
         key="graphite", name="Graphite",
         blurb="Neutral and quiet. One typeface, no decoration.",
         base="dark",
@@ -127,7 +140,7 @@ THEMES = {theme.key: theme for theme in (
         radius="4px", atmosphere=False),
 )}
 
-DEFAULT = "graphite"
+DEFAULT = "zinc"
 
 
 def get(key):
@@ -252,223 +265,154 @@ def variables_css(theme):
 # Everything below reads tokens only: no colour, font or radius is written out.
 STYLESHEET = """
 .stApp { background: var(--atmosphere), var(--ground); }
-.stApp::before {
-  content:""; position:fixed; inset:0; z-index:0; pointer-events:none; opacity:var(--grain);
-  mix-blend-mode:overlay;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
 
 html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMarkdownContainer"] p,
 [data-testid="stMarkdownContainer"] li { font-family: var(--body); color: var(--text); }
-[data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li { line-height: 1.6; }
+[data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li { line-height: 1.55; }
+[data-testid="stMarkdownContainer"] p { max-width: 80ch; }
+body, .stApp { font-variant-numeric: tabular-nums; }
 
 h1,h2,h3,h4 { font-family: var(--display) !important; font-weight:var(--display-weight) !important;
   letter-spacing:var(--display-tracking); text-transform:var(--display-case); color:var(--text); }
-h2 { font-size:1.5rem; margin-top:.4rem; }
-h3 { font-size:1.3rem; }
-h4 { font-size:1.15rem; }
+[data-testid="stMain"] h2 { font-size:1.25rem !important; margin-top:.4rem; }
+[data-testid="stMain"] h3 { font-size:1.15rem !important; padding-top:1rem !important; }
+[data-testid="stSidebar"] h3 { font-size:1rem !important; }
+h4 { font-size:1rem; }
 
-/* One readable measure. On a very wide screen an unbounded page turns every
-   card into a long empty strip with a small number at one end. */
-[data-testid="stMainBlockContainer"], .block-container { padding-top: 2.4rem; max-width: 1360px; }
+[data-testid="stMainBlockContainer"], .block-container { padding-top: 2rem; max-width: 1400px; }
 [data-testid="stHeader"] { background: transparent; }
 
-/* Numbers read as instruments: text-coloured mono on a card, the accent only on
-   the edge, so a row of four stays calm and colour stays meaningful. */
-[data-testid="stMetric"] {
-  background: var(--surface); border:1px solid var(--line); border-radius:var(--radius);
-  padding: .85rem 1rem .9rem; position:relative; overflow:hidden; min-height:7.4rem;
-  animation: vrise .55s ease both;
-}
-[data-testid="stMetric"]::before {
-  content:""; position:absolute; left:0; top:0; bottom:0; width:3px;
-  background: color-mix(in srgb, var(--accent) 70%, var(--ground));
-}
+/* Figures: label above, value below, no card. Colour is kept for meaning. */
 [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p {
-  font-family: var(--mono) !important; font-size:.68rem !important; letter-spacing:.16em;
-  text-transform:uppercase; color:var(--muted) !important;
-}
+  font-size:.82rem !important; color:var(--muted) !important; }
 [data-testid="stMetricValue"], [data-testid="stMetricValue"] p {
-  font-family: var(--mono) !important; font-weight:600; color:var(--text);
-  font-size:1.9rem; font-variant-numeric: tabular-nums; letter-spacing:-.02em;
-}
+  font-weight:600; color:var(--text); font-size:1.55rem; }
 [data-testid="stMetricDelta"], [data-testid="stMetricDelta"] * {
-  font-family: var(--mono) !important; font-size:.76rem !important; color:var(--muted) !important;
-}
+  font-size:.8rem !important; color:var(--muted) !important; }
 
-/* Sidebar. The wordmark is drawn in the sidebar header, above the page nav. */
+/* Sidebar: the product name above the page links. */
 [data-testid="stSidebar"] { background: var(--surface); border-right:1px solid var(--line); }
 [data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
 [data-testid="stSidebarHeader"] { justify-content:flex-start; align-items:baseline; }
-[data-testid="stSidebarHeader"]::before, [data-testid="stSidebarHeader"]::after {
-  font-family:var(--display); font-weight:var(--display-weight); font-size:1.5rem; line-height:1;
-  text-transform:var(--display-case); }
-[data-testid="stSidebarHeader"]::before { content:"Vélib"; order:0; color:var(--text); }
-[data-testid="stSidebarHeader"]::after { content:"."; order:1; color:var(--accent); }
+[data-testid="stSidebarHeader"]::before { content:"Vélib′ maintenance"; order:0; color:var(--text);
+  font-family:var(--display); font-weight:var(--display-weight); font-size:1.05rem; }
 [data-testid="stLogoSpacer"] { order:2; flex:1; }
 [data-testid="stSidebarCollapseButton"] { order:3; }
-[data-testid="stNavSectionHeader"], [data-testid="stNavSectionHeader"] * {
-  font-family:var(--mono) !important; font-size:.62rem !important; letter-spacing:.26em;
-  text-transform:uppercase; color:var(--muted) !important; }
-[data-testid="stSidebarNavLink"] { border-radius:var(--radius); transition:background .15s ease; }
+[data-testid="stSidebarNavLink"] { border-radius:var(--radius); }
 [data-testid="stSidebarNavLink"][aria-current="page"] {
-  background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
-[data-testid="stSidebarNavLink"][aria-current="page"] span { color:var(--text); }
+  background: var(--raised); box-shadow: inset 3px 0 0 var(--accent); }
+[data-testid="stSidebarNavLink"][aria-current="page"] span { color:var(--text); font-weight:600; }
 
-/* Theme picker: a labelled row of names, not a form control. */
-[data-testid="stSidebar"] [data-testid="stRadio"] > label p {
-  font-family:var(--mono); font-size:.62rem; letter-spacing:.26em; text-transform:uppercase;
-  color:var(--muted); }
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] {
-  display:grid; grid-template-columns:1fr 1fr; gap:.15rem .5rem; }
+/* Page header: what the page is on the left, what data it shows on the right. */
+.vhead { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline;
+  gap:.3rem 2rem; border-bottom:1px solid var(--line); padding-bottom:.7rem; margin:0 0 1.1rem; }
+h1.vhead-title { font-size:var(--title-size); line-height:1.15; margin:0; padding:0; }
+.vhead-scope { color:var(--muted); font-size:.88rem; }
+[data-testid="stMarkdownContainer"] p.vhead-lede { color:var(--text); font-size:1rem; margin:-.3rem 0 1rem; }
 
-/* Collector status panel. */
-.vcollect { border:1px solid var(--line); border-left:3px solid var(--muted); border-radius:var(--radius);
-  background:var(--ground); padding:.6rem .75rem .65rem; margin:0 0 .5rem; }
-.vcollect span, .vcollect small { display:block; font-family:var(--mono); color:var(--muted); }
-.vcollect span { font-size:.62rem; letter-spacing:.2em; text-transform:uppercase; }
-.vcollect b { display:block; font-family:var(--body); font-weight:500; font-size:.9rem;
-  color:var(--text); margin:.3rem 0 .2rem; line-height:1.3; }
-.vcollect small { font-size:.68rem; line-height:1.45; }
-.vcollect-on { border-left-color:var(--ok); }
-.vcollect-on b { color:var(--ok); }
-.vcollect-stalled { border-left-color:var(--caution); }
-.vcollect-stalled b { color:var(--caution); }
+/* The dock strip: one cell per dock, as the station stands. */
+.vstrip { display:flex; flex-wrap:wrap; gap:2px; margin:.25rem 0 0; max-width:100%; }
+.vstrip i { width:9px; height:14px; border-radius:1px; display:block; }
+.vstrip i.m { background:var(--ok); }
+.vstrip i.e { background:var(--note); }
+.vstrip i.f { box-shadow:inset 0 0 0 1px var(--line); }
+.vstrip i.u { background:var(--fault); }
+.vround { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+.vround li { display:grid; grid-template-columns:2rem 1fr auto; gap:.1rem .6rem;
+  padding:.55rem 0 .6rem; border-bottom:1px solid var(--line); align-items:baseline; }
+.vround .n { color:var(--muted); font-size:.85rem; }
+.vround .name { font-weight:600; font-size:.95rem; }
+.vround .gap { font-weight:600; font-size:1.1rem; color:var(--fault); text-align:right; }
+.vround .gap small { display:block; font-weight:400; font-size:.75rem; color:var(--muted); }
+.vround .strip { grid-column:2 / 4; }
+.vkeyrow { display:flex; flex-wrap:wrap; gap:.2rem 1.1rem; font-size:.8rem; color:var(--muted);
+  margin:.5rem 0 .2rem; }
+.vkeyrow i { display:inline-block; width:9px; height:12px; border-radius:1px; margin-right:.35rem;
+  vertical-align:-1px; }
+.vkeyrow i.m { background:var(--ok); } .vkeyrow i.e { background:var(--note); }
+.vkeyrow i.f { box-shadow:inset 0 0 0 1px var(--line); } .vkeyrow i.u { background:var(--fault); }
 
-/* Masthead. */
-.vmast { margin:.1rem 0 1.5rem; animation: vrise .5s ease both; }
-.vmast-kicker { display:flex; justify-content:space-between; align-items:center;
-  font-family:var(--mono); font-size:.7rem; letter-spacing:.24em; text-transform:uppercase;
-  color:var(--muted); border-bottom:1px solid var(--line); padding-bottom:.55rem; margin-bottom:.8rem; }
-.vmast-live { color:var(--ok); display:inline-flex; align-items:center; gap:.45rem; }
-.vmast-live::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--ok);
-  animation: vpulse 2s infinite; }
-h1.vmast-title { font-size:var(--title-size); line-height:1.02; margin:0; padding:0; }
-[data-testid="stMarkdownContainer"] p.vmast-standfirst { font-family:var(--standfirst-font);
-  font-style:var(--standfirst-style); font-weight:400; text-transform:none; letter-spacing:0;
-  color:var(--muted); font-size:1.1rem; line-height:1.45; margin:.6rem 0 0; max-width:64ch; }
-
-/* Heat-ramp legend, and the landing page's index cards. */
+/* Heat-ramp legend. */
 .vlegend { margin:.35rem 0 .9rem; }
-.vlegend-bar { height:10px; border-radius:var(--radius); box-shadow:inset 0 0 0 1px var(--line); }
-.vlegend-ends { display:flex; justify-content:space-between; font-family:var(--mono);
-  font-size:.66rem; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin-top:.35rem; }
-.vcard-num { font-family:var(--mono); font-size:.66rem; letter-spacing:.24em;
-  color: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"] { padding-left:0; }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"] p {
-  font-family:var(--display); font-weight:var(--display-weight); font-size:1.25rem;
-  text-transform:var(--display-case); color:var(--text); }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"]:hover { background:transparent; }
-[data-testid="stMain"] [data-testid="stPageLink-NavLink"]:hover p { color:var(--accent); }
+.vlegend-bar { height:8px; border-radius:var(--radius); box-shadow:inset 0 0 0 1px var(--line); }
+.vlegend-ends { display:flex; justify-content:space-between; font-size:.78rem; color:var(--muted);
+  margin-top:.3rem; }
 
-/* Station-day panel under the live map. */
-.vday-name { font-family:var(--display); font-weight:var(--display-weight); font-size:1.6rem;
-  line-height:1.1; letter-spacing:var(--display-tracking); text-transform:var(--display-case);
-  color:var(--text); }
-.vday-status { font-family:var(--mono); font-size:.68rem; letter-spacing:.14em;
-  text-transform:uppercase; color:var(--muted); margin-top:.4rem; }
-.vstats { display:flex; flex-wrap:wrap; gap:.5rem 2.4rem; margin:.9rem 0 .1rem; padding-top:.8rem;
+/* Station panel under the map. */
+.vday-name { font-family:var(--display); font-weight:var(--display-weight); font-size:1.25rem;
+  line-height:1.2; color:var(--text); }
+.vday-status { font-size:.85rem; color:var(--muted); margin-top:.25rem; }
+.vstats { display:flex; flex-wrap:wrap; gap:.5rem 2.2rem; margin:.8rem 0 .1rem; padding-top:.7rem;
   border-top:1px solid var(--line); }
-.vstats b { display:block; font-family:var(--mono); font-weight:600; font-size:1.4rem;
-  color:var(--text); font-variant-numeric:tabular-nums; }
-.vstats span { font-family:var(--mono); font-size:.62rem; letter-spacing:.16em;
-  text-transform:uppercase; color:var(--muted); }
+.vstats b { display:block; font-weight:600; font-size:1.25rem; color:var(--text); }
+.vstats span { font-size:.78rem; color:var(--muted); }
 
-/* Why a station is, or is not, flagged: three evidence cards. */
-.vwhy { border-top:1px solid var(--line); margin-top:.9rem; padding-top:.8rem; }
-.vwhy-title, .vwhy-label { font-family:var(--mono); font-size:.66rem; letter-spacing:.16em;
-  text-transform:uppercase; }
-.vwhy-label { color:var(--muted); }
+/* Why a station is, or is not, flagged. */
+.vwhy { border-top:1px solid var(--line); margin-top:.8rem; padding-top:.7rem; }
+.vwhy-title { font-weight:600; font-size:.9rem; }
+.vwhy-label { font-size:.8rem; color:var(--muted); }
 .vwhy-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(15rem, 1fr)); gap:.8rem;
   margin-top:.6rem; }
 .vwhy-card { background:var(--ground); border:1px solid var(--line); border-radius:var(--radius);
-  padding:.75rem .9rem .8rem; }
-.vwhy-big { font-family:var(--mono); font-weight:600; font-size:1.7rem; line-height:1.15;
-  color:var(--text); font-variant-numeric:tabular-nums; margin:.15rem 0 .55rem; }
+  padding:.7rem .85rem .75rem; }
+.vwhy-big { font-weight:600; font-size:1.4rem; line-height:1.15; color:var(--text); margin:.15rem 0 .5rem; }
 .vwhy-big small { font-weight:400; font-size:.78rem; color:var(--muted); }
-[data-testid="stMarkdownContainer"] .vwhy p { color:var(--muted); font-size:.8rem; line-height:1.45;
+[data-testid="stMarkdownContainer"] .vwhy p { color:var(--muted); font-size:.82rem; line-height:1.45;
   margin:.6rem 0 0; }
 .vwhy .vwhy-met { color:var(--text); }
 .vwhy .vwhy-unmet { color:var(--muted); }
 .vwhy-since { font-size:.86rem; color:var(--text); margin-top:.7rem; }
-/* One square per dock, as the station stands now. */
-.vdocks { display:flex; flex-wrap:wrap; gap:3px; }
-.vdock { width:11px; height:11px; border-radius:2px; }
-.vdock-key { display:flex; flex-wrap:wrap; gap:.2rem .9rem; margin-top:.45rem;
-  font-family:var(--mono); font-size:.66rem; color:var(--muted); }
-.vkey { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:.35rem; }
+.vdocks { display:flex; flex-wrap:wrap; gap:2px; }
+.vdock { width:9px; height:14px; border-radius:1px; }
+.vdock-key { display:flex; flex-wrap:wrap; gap:.2rem .9rem; margin-top:.45rem; font-size:.78rem;
+  color:var(--muted); }
+.vkey { display:inline-block; width:8px; height:8px; border-radius:1px; margin-right:.35rem; }
 .vdock-bike { background:var(--ok); }
 .vdock-gap { background:var(--caution); }
 .vdock-flag { background:var(--fault); }
-.vdock-free { box-shadow:inset 0 0 0 1px var(--muted); opacity:.55; }
-/* A 0-to-1 meter; the mark is the confidence bar. */
-.vmeter { position:relative; display:flex; height:11px; border-radius:var(--radius);
+.vdock-free { box-shadow:inset 0 0 0 1px var(--line); }
+.vmeter { position:relative; display:flex; height:10px; border-radius:var(--radius);
   background:var(--raised); }
 .vmeter i { height:100%; }
 .vmeter i:first-child { border-radius:var(--radius) 0 0 var(--radius); }
 .vmeter b { position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--text); }
 i.vmeter-gap { background:var(--caution); }
 i.vmeter-silence { background:var(--note); }
-.vmeter-key { display:flex; gap:1rem; font-family:var(--mono); font-size:.66rem; margin-top:.35rem; }
+.vmeter-key { display:flex; gap:1rem; font-size:.78rem; margin-top:.35rem; }
 span.vmeter-gap { color:var(--caution); }
 span.vmeter-silence { color:var(--note); }
 
 /* Rules, links, captions, selection. */
 hr, [data-testid="stDivider"] hr { border-color: var(--line); }
-[data-testid="stMarkdownContainer"] a { color:var(--accent);
-  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset:3px; }
+[data-testid="stMarkdownContainer"] a { color:var(--note); text-underline-offset:3px; }
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
-  color:var(--muted) !important; font-size:.82rem; }
-::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  color:var(--muted) !important; font-size:.84rem; }
+::selection { background: color-mix(in srgb, var(--note) 25%, transparent); }
 
-/* Inputs / expanders / tables / maps — one family of surfaces. */
+/* Inputs, expanders, tables and maps: one family of surfaces. */
 [data-testid="stExpander"] { border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
-[data-testid="stExpander"] summary { font-family:var(--body); font-weight:500; }
-[data-testid="stExpander"] summary:hover { color:var(--accent); }
+[data-testid="stExpander"] summary { font-family:var(--body); font-weight:600; }
 [data-testid="stDataFrame"] { border:1px solid var(--line); border-radius:var(--radius); }
-/* The map's corners are rounded on its layers, not by clipping the container:
-   the hover card is drawn inside it and must be free to overhang the edge. */
 [data-testid="stDeckGlJsonChart"] { border:1px solid var(--line); border-radius:var(--radius); }
 [data-testid="stDeckGlJsonChart"] canvas, [data-testid="stDeckGlJsonChart"] .maplibregl-map,
 [data-testid="stDeckGlJsonChart"] .mapboxgl-map { border-radius:var(--radius); }
 [data-baseweb="select"] > div, [data-testid="stNumberInput"] input, [data-testid="stTextInput"] input {
-  background: var(--surface) !important; border-color: var(--line) !important; font-family:var(--mono); }
+  background: var(--surface) !important; border-color: var(--line) !important; }
+[data-testid="stCode"], code { font-family:var(--mono); }
+:focus-visible { outline:2px solid var(--note) !important; outline-offset:2px; }
 
-/* Alerts carry their severity on the edge: note, caution, fault, ok. The fill
-   is a whisper of the same colour. */
+/* Alerts carry their severity on the edge. */
 [data-testid="stAlertContainer"] { border:1px solid var(--line); border-left:3px solid var(--note);
-  border-radius:var(--radius); background: color-mix(in srgb, var(--note) 6%, var(--surface)) !important; }
-[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
-  border-left-color:var(--caution); background: color-mix(in srgb, var(--caution) 7%, var(--surface)) !important; }
-[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
-  border-left-color:var(--fault); background: color-mix(in srgb, var(--fault) 8%, var(--surface)) !important; }
-[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {
-  border-left-color:var(--ok); background: color-mix(in srgb, var(--ok) 6%, var(--surface)) !important; }
+  border-radius:var(--radius); background: var(--surface) !important; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { border-left-color:var(--caution); }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { border-left-color:var(--fault); }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) { border-left-color:var(--ok); }
 [data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] li { color:var(--text); }
 
-/* Buttons. */
 .stButton > button, [data-testid="stDownloadButton"] > button {
-  font-family:var(--mono); font-size:.78rem; letter-spacing:.06em; text-transform:uppercase;
-  background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:var(--radius);
-  transition:all .15s ease; }
-.stButton > button:hover, [data-testid="stDownloadButton"] > button:hover {
-  border-color:var(--accent); color:var(--accent); }
-
-/* Scrollbar. */
-::-webkit-scrollbar { width:11px; height:11px; }
-::-webkit-scrollbar-track { background: var(--ground); }
-::-webkit-scrollbar-thumb { background: var(--raised); border-radius:6px; border:2px solid var(--ground); }
-::-webkit-scrollbar-thumb:hover { background: var(--line); }
-
-@keyframes vrise { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:none; } }
-@keyframes vpulse {
-  0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); }
-  70% { box-shadow:0 0 0 7px transparent; }
-  100% { box-shadow:0 0 0 0 transparent; } }
-@media (prefers-reduced-motion: reduce) {
-  [data-testid="stMetric"], .vmast, .vmast-live::before { animation:none; }
-}
+  font-family:var(--body); font-weight:500; background:var(--surface); color:var(--text);
+  border:1px solid var(--line); border-radius:var(--radius); }
+.stButton > button:hover, [data-testid="stDownloadButton"] > button:hover { border-color:var(--text); }
 """
 
 

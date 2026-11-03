@@ -68,3 +68,18 @@ def test_live_focus_is_a_region_inside_the_study_area():
     r = config.REGION
     assert r.min_lat <= f.min_lat and f.max_lat <= r.max_lat
     assert r.min_lon <= f.min_lon and f.max_lon <= r.max_lon
+
+
+def test_times_are_shown_in_paris_time():
+    utc = pd.Timestamp("2026-10-04 19:10", tz="UTC")
+    assert config.local(utc).strftime("%H:%M") == "21:10"
+    assert config.local(pd.Timestamp("2026-10-04 19:10")).strftime("%H:%M") == "21:10"
+    hours = config.local(pd.Series(pd.to_datetime(["2026-10-01 22:30"], utc=True))).dt.hour
+    assert hours.tolist() == [0]
+
+
+def test_a_day_starts_at_midnight_in_paris():
+    as_of = pd.Timestamp("2026-10-04 21:30", tz="UTC")           # 23:30 Paris
+    assert config.day_start(as_of) == pd.Timestamp("2026-10-03 22:00", tz="UTC")
+    after = pd.Timestamp("2026-10-04 22:30", tz="UTC")           # 00:30 Paris
+    assert config.day_start(after) == pd.Timestamp("2026-10-04 22:00", tz="UTC")

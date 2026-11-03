@@ -40,8 +40,8 @@ def test_every_dock_is_in_exactly_one_state_at_every_poll():
     assert (states == docks["capacity"]).all()
 
 
-def test_dock_history_is_one_station_one_utc_day_up_to_the_moment_asked():
-    late = 15 * 60 + 59                                           # 23:59 UTC
+def test_dock_history_is_one_station_one_paris_day_up_to_the_moment_asked():
+    late = 13 * 60 + 59                                           # 23:59 Paris
     snaps = frame([
         snap(0, 9, 4, 5), snap(1, 8, 4, 6), snap(2, 7, 4, 7),
         snap(0, 1, 1, 18, station="2"),
@@ -281,7 +281,7 @@ def test_a_break_in_collection_does_not_end_a_docks_silence():
 
 
 def test_dock_history_can_reach_back_before_today():
-    late = 15 * 60 + 58                                           # 23:58 UTC
+    late = 13 * 60 + 58                                           # 23:58 Paris
     snaps = frame([snap(late, 2, 0, 4, capacity=6), snap(late + 4, 2, 0, 4, capacity=6)])
     as_of = T0 + timedelta(minutes=late + 10)
     assert len(history.dock_history(snaps, "1", as_of)) == 1      # today only

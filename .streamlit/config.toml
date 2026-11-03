@@ -3,19 +3,18 @@
 [server]
 enableStaticServing = true
 
-# The first paint. These are the default theme's values (velib.themes, "graphite")
-# and a test keeps the two in step; picking another theme in the sidebar
-# overrides them at runtime (velib.ui.apply_theme).
+# The first paint: the default theme's values (velib.themes, "zinc"). A test
+# keeps the two in step.
 [theme]
-base = "dark"
-primaryColor = "#7DB9FF"
-backgroundColor = "#0C0D0F"
-secondaryBackgroundColor = "#15171B"
-textColor = "#ECEEF0"
-linkColor = "#7DB9FF"
-borderColor = "#272B32"
-dataframeHeaderBackgroundColor = "#15171B"
-baseRadius = "10px"
-font = "'Geist', sans-serif"
-headingFont = "'Geist', sans-serif"
-codeFont = "'Geist Mono', monospace"
+base = "light"
+primaryColor = "#1C2B33"
+backgroundColor = "#E8ECEB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1C2B33"
+linkColor = "#1C2B33"
+borderColor = "#C5CDCF"
+dataframeHeaderBackgroundColor = "#FFFFFF"
+baseRadius = "4px"
+font = "'IBM Plex Sans', sans-serif"
+headingFont = "'IBM Plex Sans', sans-serif"
+codeFont = "'IBM Plex Mono', monospace"

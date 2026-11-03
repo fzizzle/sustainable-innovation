@@ -69,16 +69,17 @@ def test_overall_rates():
     assert r["either_pct"] == pytest.approx(200 / 3)
 
 
-def test_by_hour_groups_on_utc_hour():
+def test_by_hour_groups_on_paris_hour():
+    """Stored in UTC, read in Paris time: UTC+1 in January."""
     df = metrics.add_flags(frame([
         ("2026-01-01T08:10", "A", 10, 0, 0, 10, True),
         ("2026-01-01T08:40", "A", 10, 1, 0, 9, True),
         ("2026-01-01T09:10", "A", 10, 0, 0, 10, True),
     ]))
     h = metrics.by_hour(df)
-    assert h.loc[8, "obs"] == 2
-    assert h.loc[8, "empty_pct"] == pytest.approx(50.0)
-    assert h.loc[9, "empty_pct"] == pytest.approx(100.0)
+    assert h.loc[9, "obs"] == 2
+    assert h.loc[9, "empty_pct"] == pytest.approx(50.0)
+    assert h.loc[10, "empty_pct"] == pytest.approx(100.0)
 
 
 def test_station_ranking_sorts_worst_first_and_applies_min_obs():
