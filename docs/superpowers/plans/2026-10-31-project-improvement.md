@@ -22,16 +22,16 @@
 ## To-do list
 
 **Do now (no decision needed)**
-- [ ] Task 1: Fix collector detection on macOS
-- [ ] Task 2: Remove the test that requires optional raw files
-- [ ] Task 3: Add the rolling backtest and log the results
-- [ ] Task 4: Rebuild `live` through 4 Oct and correct the README
+- [x] Task 1: Fix collector detection on macOS
+- [x] Task 2: Remove the test that requires optional raw files
+- [x] Task 3: Add the rolling backtest and log the results
+- [x] Task 4: Rebuild `live` through 4 Oct and correct the README
 
-**Needs a decision from Fred**
-- [ ] Task 5: Make the dock gap the default signal (recommended)
-- [ ] Task 6: Get the Kaggle file, or retire `kaggle2025`
-- [ ] Task 7: Restart collection, and decide for how long
-- [ ] Task 8: Settle the open questions in the build log: separate `not_renting`, and order by absolute gap
+**Decided by Fred (2026-11-03)**
+- [x] Task 5: Make the dock gap the default signal (approved)
+- [x] Task 6: Option B: no Kaggle data; the app uses the captured data only
+- [x] Task 7: Dropped: the 1–4 Oct data is enough
+- [ ] Task 8: Settle the open questions in the build log: separate `not_renting`, and order by absolute gap (still open; no new data to test (b) on)
 
 ## Preliminary result behind this order
 
