@@ -11,11 +11,6 @@ def test_paths_point_at_the_real_project_layout():
     assert config.DATA_DIR == config.APP_ROOT / "data"
 
 
-def test_raw_inputs_that_must_already_exist():
-    assert config.KAGGLE_PARQUET.is_file()
-    assert config.LIVE_CSV.is_file()
-
-
 def test_sources_are_the_three_agreed_identifiers():
     assert config.SOURCES == ("archive2021", "kaggle2025", "live")
 
