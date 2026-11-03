@@ -29,7 +29,7 @@ if not cities:
 city = st.sidebar.selectbox("City", cities, index=cities.index("paris")
                             if "paris" in cities else 0)
 weight_gap = st.sidebar.slider(
-    "Weight on the dock gap (vs Kaspi staleness)", 0.0, 1.0, 0.5, 0.05)
+    "Weight on the dock gap (vs Kaspi staleness)", 0.0, 1.0, 1.0, 0.05)
 min_bikes = st.sidebar.number_input("Minimum bikes at the station", 0, 20, 1)
 top_k = st.sidebar.number_input("Stations on the round", 5, 100, 20, 5)
 
@@ -59,7 +59,9 @@ ranked = detect.rank_stations(snapshots, events, rates,
 
 st.subheader(f"Top {top_k} stations to visit")
 st.caption("Score blends the dock gap with the probability that a would-be renter "
-           "arrived during the station's no-rental spell, times the bikes at risk.")
+           "arrived during the station's no-rental spell, times the bikes at risk. "
+           "By default all the weight is on the dock gap: on the Lyon backtest it "
+           "alone beat the blend at every cut-off, and staleness scored below chance.")
 
 table = ranked.head(top_k)[
     ["station_name", "bikes", "capacity", "gap", "idle_minutes", "staleness",

@@ -164,17 +164,26 @@ def _alive(pid):
     return True
 
 
+def _command_line(pid):
+    """A process's command line, or None if it cannot be read."""
+    cmdline = Path(f"/proc/{pid}/cmdline")
+    if cmdline.parent.parent.is_dir():
+        try:
+            return cmdline.read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            return None
+    try:
+        # No /proc (macOS).
+        return subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+                              capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def _is_collector(pid):
     if not _alive(pid):
         return False
-    cmdline = Path(f"/proc/{pid}/cmdline")
-    if not cmdline.parent.parent.is_dir():
-        return True            # no /proc (macOS): liveness is all we can check
-    try:
-        return PROCESS_MARKER in cmdline.read_bytes().replace(b"\0", b" ").decode(
-            errors="replace")
-    except OSError:
-        return False
+    return PROCESS_MARKER in (_command_line(pid) or "")
 
 
 def running_pid():

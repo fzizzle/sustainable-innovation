@@ -42,7 +42,7 @@ if CITY not in ui.snapshot_cities():
 # Streamlit session) or a shared link restores the same view instead of
 # snapping back to the defaults.
 weight_gap = st.sidebar.slider(
-    "Weight on the dock gap (vs Kaspi staleness)", 0.0, 1.0, 0.5, 0.05,
+    "Weight on the dock gap (vs Kaspi staleness)", 0.0, 1.0, 1.0, 0.05,
     key="live_weight", bind="query-params")
 confidence = st.sidebar.slider(
     "Confidence to flag a station", 0.0, 1.0, 0.75, 0.05, format="%.2f",
@@ -336,7 +336,9 @@ with st.expander("How this is calculated", expanded=True):
     st.markdown(
         "Two independent signals, blended into one **suspicion** score. Neither is "
         "proof alone — the *gap* can't tell a broken bike from a broken dock, and "
-        "*silence* can't tell a fault from a quiet corner — so we read them together.")
+        "*silence* can't tell a fault from a quiet corner. The weight starts at the "
+        "gap alone ($w = 1$): on the Lyon backtest the gap beat the blend at every "
+        "cut-off, and silence scored below chance. Lower $w$ to blend silence back in.")
 
     sig_gap, sig_stale = st.columns(2, gap="large")
     with sig_gap:
