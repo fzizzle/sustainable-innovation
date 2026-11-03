@@ -132,3 +132,12 @@ def test_scoring_ignores_rows_with_no_verdict():
     results["fault_found"] = [1, None, 0, None]
     out = fieldwork.score_walk(results, key)
     assert out["n_top"] + out["n_control"] == 2, "unvisited stations are not zeros"
+
+
+def test_the_walk_keeps_the_ranking_order_it_is_given():
+    """rank_stations already orders the round (out-of-service stations last);
+    re-sorting on score here would undo that."""
+    frame = ranked(6)
+    frame.loc[0, "score"] = -1.0             # first by ranking, lowest score
+    _, key = fieldwork.build_walk(frame, n_top=1, n_control=0, seed=0)
+    assert key.loc[key["group"] == "top", "station_id"].tolist() == ["S000"]

@@ -161,9 +161,19 @@ def spells(events):
 def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
                   min_bikes=DEFAULT_MIN_BIKES, gap_saturation=GAP_SATURATION):
     """
-    One row per station, worst first.
+    One row per station, worst first: renting stations by score, then the
+    stations that are not renting (flagged `not_renting`), also by score.
 
-    score = (weight_gap * gap_score + (1 - weight_gap) * staleness) * suspect_bikes
+    score = weight_gap * max(gap, 0) + (1 - weight_gap) * staleness * suspect_bikes
+
+    Both terms count suspect units: the docks unaccounted for, and the bikes at
+    a station that has gone suspiciously quiet. At weight_gap = 1 the round is
+    ordered by the absolute dock gap. The old score, gap_score * suspect_bikes,
+    let a full station with a 4-dock gap outrank a drained one with 23; on the
+    Lyon backtest (choosing on 1-2 Oct, confirming on 3-4 Oct) the absolute gap
+    put more disabled bikes on the round. Out-of-service stations go last: a
+    mechanic's round is for stations people can rent from, and on Lyon they
+    rarely hold a disabled bike.
     """
     if snapshots.empty:
         return pd.DataFrame(columns=list(RANKING_COLUMNS))
@@ -225,9 +235,9 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     latest["suspect_bikes"] = (latest["bikes"].astype("Float64").fillna(0)
                                + gap_positive).astype(float)
 
-    blended = (weight_gap * latest["gap_score"]
-               + (1.0 - weight_gap) * latest["staleness"])
-    latest["score"] = (blended * latest["suspect_bikes"]).astype(float)
+    latest["score"] = (weight_gap * gap_positive
+                       + (1.0 - weight_gap) * latest["staleness"]
+                       * latest["suspect_bikes"]).astype(float)
 
     flags = []
     for row in latest.itertuples():
@@ -246,7 +256,8 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     latest["flags"] = flags
 
     ranked = latest[latest["bikes"].astype("Float64").fillna(0) >= min_bikes]
-    ranked = ranked.sort_values("score", ascending=False)
+    ranked = (ranked.assign(_renting=ranked["is_renting"].fillna(False).astype(bool))
+              .sort_values(["_renting", "score"], ascending=False, kind="stable"))
     return ranked[list(RANKING_COLUMNS)].reset_index(drop=True)
 
 

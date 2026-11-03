@@ -31,7 +31,7 @@
 - [x] Task 5: Make the dock gap the default signal (approved)
 - [x] Task 6: Option B: no Kaggle data; the app uses the captured data only
 - [x] Task 7: Dropped: the 1–4 Oct data is enough
-- [ ] Task 8: Settle the open questions in the build log: separate `not_renting`, and order by absolute gap (still open; no new data to test (b) on)
+- [x] Task 8: Done 2026-11-03: the round is ordered by absolute gap, and not-renting stations are listed apart (chosen on 1–2 Oct, confirmed on 3–4 Oct)
 
 ## Preliminary result behind this order
 

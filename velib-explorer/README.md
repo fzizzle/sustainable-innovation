@@ -299,6 +299,18 @@ staleness back in. The moments are not independent (a bike that stays broken
 counts at several), and Lyon is the only city that can be checked. See
 `../docs/validation-log.md`.
 
+**The round is ordered by the absolute dock gap.** The Broken bikes score is
+`w·max(gap, 0) + (1−w)·staleness·suspect_bikes`, a count of suspect units, so at
+the default `w = 1` a station with 23 unaccounted docks comes before a full one
+with 4. The old score, `gap_score × suspect_bikes`, did the reverse; on Lyon the
+absolute gap reached about 13% more disabled bikes per round, chosen on 1–2 Oct
+and confirmed on 3–4 Oct. The two terms are on their own scales, so the slider
+is a weight between two counts, not a 50/50 mix: at `w = 0.5` staleness
+dominates. Stations that are not renting go after all the renting ones and are
+listed apart from the round: on Lyon they rarely hold a disabled bike. The
+blend figures above were measured with the old score; see
+`../docs/validation-log.md` for both.
+
 With the weight on the gap alone, likelihood is the gap score, `gap / 6` capped
 at 1, so the default confidence bar of 0.75 flags a station only when at least
 5 of its docks are unaccounted for.

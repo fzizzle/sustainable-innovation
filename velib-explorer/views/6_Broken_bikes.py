@@ -57,13 +57,20 @@ if clean < 20:
 ranked = detect.rank_stations(snapshots, events, rates,
                               weight_gap=weight_gap, min_bikes=min_bikes)
 
-st.subheader(f"Top {top_k} stations to visit")
-st.caption("Score blends the dock gap with the probability that a would-be renter "
-           "arrived during the station's no-rental spell, times the bikes at risk. "
-           "By default all the weight is on the dock gap: on the Lyon backtest it "
-           "alone beat the blend at every cut-off, and staleness scored below chance.")
+# Out-of-service stations are not round stops; rank_stations already puts them
+# last, and they are listed on their own below the round.
+out_of_service = ranked["flags"].fillna("").str.contains("not_renting")
+on_round = ranked[~out_of_service]
 
-table = ranked.head(top_k)[
+st.subheader(f"Top {top_k} stations to visit")
+st.caption("Score counts suspect units: the docks unaccounted for, weighted by "
+           "the slider, plus the bikes at a station that has gone suspiciously "
+           "quiet (staleness × bikes at risk). By default all the weight is on the "
+           "dock gap, so the round is ordered by how many docks are unaccounted "
+           "for: on the Lyon backtest that beat the blend at every cut-off, and "
+           "staleness scored below chance.")
+
+table = on_round.head(top_k)[
     ["station_name", "bikes", "capacity", "gap", "idle_minutes", "staleness",
      "gap_score", "score", "flags"]].rename(columns={
         "station_name": "Station", "bikes": "Bikes", "capacity": "Capacity",
@@ -82,8 +89,21 @@ st.dataframe(
     })
 
 st.download_button("Download the round as CSV",
-                   ranked.head(top_k).to_csv(index=False).encode(),
+                   on_round.head(top_k).to_csv(index=False).encode(),
                    file_name=f"morning-round-{city}.csv", mime="text/csv")
+
+if out_of_service.any():
+    closed = ranked[out_of_service]
+    with st.expander(f"Not renting ({len(closed)}): left off the round"):
+        st.caption("These stations are out of service, so a gap there is the "
+                   "operator's to explain, not a stop on the round. On Lyon they "
+                   "rarely hold a disabled bike.")
+        st.dataframe(
+            closed[["station_name", "bikes", "capacity", "gap", "flags"]].rename(
+                columns={"station_name": "Station", "bikes": "Bikes",
+                         "capacity": "Capacity", "gap": "Dock gap",
+                         "flags": "Flags"}),
+            width="stretch", hide_index=True)
 
 st.divider()
 st.subheader("Field-walk pack")
@@ -134,7 +154,7 @@ else:
                 st.error("The ranking did no better than picking at random. "
                          "Report that.")
 
-mappable = ranked.head(top_k).dropna(subset=["lat", "lon"]).copy()
+mappable = on_round.head(top_k).dropna(subset=["lat", "lon"]).copy()
 if not mappable.empty:
     ceiling = max(float(mappable["score"].max()), 1e-6)
     share = (mappable["score"] / ceiling).clip(0, 1)
