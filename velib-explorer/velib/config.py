@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import NamedTuple
 
+import pandas as pd
 import pyarrow as pa
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,33 @@ ELEVATION_PARQUET = DATA_DIR / "station_elevation.parquet"
 # The look picked in the sidebar. A file, not session state, so it survives a
 # browser refresh and an app restart.
 THEME_FILE = DATA_DIR / "theme.txt"
+
+# Data is stored in UTC; everything a person reads is in Paris time, and a day
+# runs from midnight to midnight in Paris.
+TZ = "Europe/Paris"
+
+
+def local(times):
+    """A timestamp, a Series of them or an index, in Paris time. Naive values
+    are taken to be UTC, as the collector writes them."""
+    if isinstance(times, pd.Series):
+        times = pd.to_datetime(times)
+        if times.dt.tz is None:
+            times = times.dt.tz_localize("UTC")
+        return times.dt.tz_convert(TZ)
+    if isinstance(times, pd.Index):
+        times = pd.DatetimeIndex(times)
+        return (times.tz_localize("UTC") if times.tz is None else times).tz_convert(TZ)
+    times = pd.Timestamp(times)
+    return (times.tz_localize("UTC") if times.tz is None else times).tz_convert(TZ)
+
+
+def day_start(as_of):
+    """Midnight in Paris at the start of as_of's day, in as_of's own zone."""
+    as_of = pd.Timestamp(as_of)
+    midnight = local(as_of).normalize()
+    return midnight.tz_convert("UTC").tz_localize(None) if as_of.tz is None \
+        else midnight.tz_convert(as_of.tz)
 
 SOURCES = ("archive2021", "kaggle2025", "live")
 

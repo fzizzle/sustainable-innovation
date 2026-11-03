@@ -13,7 +13,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from velib import rebalance, ui  # noqa: E402
+from velib import config, rebalance, ui  # noqa: E402
 
 CITY = "paris"
 
@@ -68,10 +68,10 @@ active = ui.theme()
 ui.page_header(
     "Rebalancing",
     scope=f"Paris central area, {data['n_stations']} stations, "
-          f"{date_span(data['first'], data['last'])} UTC",
+          f"{date_span(config.local(data['first']), config.local(data['last']))} (Paris time)",
     lede=(f"Renting stations were empty {summary['empty_pct']:.1f}% of the time "
           f"and full {summary['full_pct']:.1f}%; the worst hour is "
-          f"{hour_label(summary['worst_hour'])} UTC, when "
+          f"{hour_label(summary['worst_hour'])}, when "
           f"{summary['worst_pct']:.1f}% of station-time was one or the other."))
 
 # ------------------------------------------------------------------------- #
@@ -82,12 +82,12 @@ for column, name in (("empty_pct", "Empty"), ("full_pct", "Full")):
     fig.add_trace(go.Scatter(
         x=hourly.index, y=hourly[column], name=name, mode="lines+markers",
         line=dict(color=colours[column]), marker=dict(color=colours[column]),
-        hovertemplate=f"{name}: %{{y:.1f}}%<extra>%{{x:02d}}:00 UTC</extra>"))
+        hovertemplate=f"{name}: %{{y:.1f}}%<extra>%{{x:02d}}:00</extra>"))
 fig.update_layout(
     height=340, margin=dict(t=20, r=18, b=46, l=58),
     legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0),
     hovermode="x unified")
-fig.update_xaxes(title_text="Hour of day (UTC)", tickmode="array",
+fig.update_xaxes(title_text="Hour of day (Paris time)", tickmode="array",
                  tickvals=list(range(0, 24, 2)),
                  ticktext=[f"{h:02d}:00" for h in range(0, 24, 2)],
                  range=[-0.5, 23.5])
@@ -120,9 +120,9 @@ st.dataframe(
         "full_pct": ui.bar_column("Full", ceiling, color=colours["full_pct"],
                                  width="small"),
         "empty_hour": st.column_config.TextColumn(
-            "Empty most at", help="Hour of day (UTC) with the most empty minutes."),
+            "Empty most at", help="Hour of day (Paris time) with the most empty minutes."),
         "full_hour": st.column_config.TextColumn(
-            "Full most at", help="Hour of day (UTC) with the most full minutes."),
+            "Full most at", help="Hour of day (Paris time) with the most full minutes."),
         "empty_spell": st.column_config.TextColumn(
             "Empty spell", help="Average length of an unbroken empty spell."),
         "full_spell": st.column_config.TextColumn(
@@ -145,9 +145,9 @@ else:
         xgap=1, ygap=1,
         colorbar=dict(title=dict(text="Bikes a day", side="right"),
                       thickness=12, outlinewidth=0),
-        hovertemplate="%{y}, %{x} UTC<br>Net %{z:+.0f} bikes a day<extra></extra>"))
+        hovertemplate="%{y}, %{x}<br>Net %{z:+.0f} bikes a day<extra></extra>"))
     heat.update_layout(height=60 + 30 * len(flow), margin=dict(t=10, r=18, b=46, l=58))
-    heat.update_xaxes(title_text="Hour of day (UTC)", showgrid=False,
+    heat.update_xaxes(title_text="Hour of day (Paris time)", showgrid=False,
                       tickangle=0, tickmode="array",
                       tickvals=[f"{h:02d}:00" for h in flow.columns if h % 2 == 0])
     heat.update_yaxes(title_text="Arrondissement", autorange="reversed",
@@ -170,5 +170,5 @@ with st.expander("How this is measured"):
   a count of trips (see README, Metrics): a rental and a return in the same
   minute cancel out, and intervals where a van moved bikes are left out. So
   the net flow is what riders do, the imbalance vans have to undo.
-- All times are UTC. Paris is two hours ahead in October.
+- All times are Paris time, and a day runs from midnight to midnight in Paris.
 """)

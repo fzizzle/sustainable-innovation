@@ -15,7 +15,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from velib import detect, history, rentals, ui  # noqa: E402
+from velib import config, detect, history, rentals, ui  # noqa: E402
 
 REFRESH_SECONDS = 60   # the Vélib' feed refreshes about once a minute
 CITY = "paris"
@@ -70,7 +70,7 @@ def selected_station():
 
 def time_control(times):
     """Follow the latest poll, or replay any collected one."""
-    stamps = {pd.Timestamp(t).strftime("%d %b %H:%M:%S UTC"): t for t in times}
+    stamps = {config.local(t).strftime("%d %b %H:%M:%S"): t for t in times}
     follow_col, time_col = st.columns([1, 5], vertical_alignment="bottom")
     follow = follow_col.toggle(
         "Follow latest", value=True, key="det_follow", bind="query-params",
@@ -89,7 +89,7 @@ def render_station(station, snaps, events, as_of):
     """The selected station: its docks over the day and why it is or is not
     flagged."""
     as_of = pd.Timestamp(as_of)
-    today = as_of.normalize()
+    today = config.day_start(as_of)
     traced = history.dock_history(
         snaps, station["station_id"], as_of,
         start=today - pd.Timedelta(days=SILENCE_WINDOW_DAYS - 1))
@@ -106,8 +106,9 @@ def render_station(station, snaps, events, as_of):
     longest = (None if seated.empty else
                (int(seated["minutes"].iloc[-1]), bool(seated["open_ended"].iloc[-1])))
     now = docks.iloc[-1]
-    window = (f"{int(now['capacity'])} docks, {docks['ts'].iloc[0]:%d %b %H:%M}"
-              f" to {docks['ts'].iloc[-1]:%H:%M} UTC, {len(docks)} polls")
+    window = (f"{int(now['capacity'])} docks, "
+              f"{config.local(docks['ts'].iloc[0]):%d %b %H:%M}"
+              f" to {config.local(docks['ts'].iloc[-1]):%H:%M}, {len(docks)} polls")
     with st.container(border=True):
         st.markdown(ui.station_day_header_html(
             station["station_name"], station["tip_status"], station["tip_color"],
@@ -185,7 +186,7 @@ def render():
         ui.page_header(
             "Broken bike detector",
             scope=f"Paris central area, {len(cf)} stations, "
-                  f"poll of {as_of:%d %b %H:%M} UTC",
+                  f"poll of {config.local(as_of):%d %b %H:%M} (Paris time)",
             lede=(f"{len(flagged_df)} stations to visit, with "
                   f"{flagged_docks} unaccounted docks between them."
                   if len(flagged_df) else

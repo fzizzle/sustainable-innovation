@@ -6,7 +6,7 @@ from streamlit.testing.v1 import AppTest
 
 from velib import config, feeds, geo, rebalance, rentals
 
-T0 = datetime(2026, 10, 1, 8, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 10, 1, 6, 0, tzinfo=timezone.utc)      # 08:00 in Paris
 # Inside the 3e arrondissement.
 LAT, LON = 48.8630, 2.3590
 

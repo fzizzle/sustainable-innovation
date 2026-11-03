@@ -8,6 +8,8 @@ a free-dock count. full_exact is more accurate but exists only for the live log.
 
 import pandas as pd
 
+from velib import config
+
 FLAG_COLUMNS = ("valid", "empty", "full_proxy", "full_exact", "dock_gap")
 
 
@@ -58,9 +60,9 @@ def overall_rates(df):
 
 
 def by_hour(df):
-    """Rates by hour of day (UTC). Index is the hour 0-23."""
+    """Rates by hour of day in Paris time. Index is the hour 0-23."""
     valid = df[df["valid"]]
-    grouped = valid.groupby(valid["ts"].dt.hour)[
+    grouped = valid.groupby(config.local(valid["ts"]).dt.hour.rename("ts"))[
         ["valid", "empty", "full_proxy"]].apply(_rates)
     grouped.index.name = "hour"
     return grouped

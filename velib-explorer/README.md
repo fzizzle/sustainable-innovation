@@ -118,6 +118,11 @@ back together weighted by their readings, so the unfiltered figures are exactly
 what they were before the split. Datasets built before this change have no split
 and ignore the filter until `python3 -m velib.build` is run again.
 
+## Time
+
+Data is stored in UTC. Every time the app shows is Paris time, and a day runs
+from midnight to midnight in Paris (`config.local`, `config.day_start`).
+
 ## Metrics
 
 Rates are shares of **valid** observations — `operative AND capacity > 0`. An
@@ -235,7 +240,7 @@ Suspicion is `L = w·gap_score + (1−w)·staleness`, a **relative index in [0,1
 not a calibrated probability**, and unverifiable on Paris.
 
 Hovering a station shows its docks, the signals behind its suspicion, and the
-rentals seen there that UTC day with the time the count starts from. That total
+rentals seen there that day with the time the count starts from. That total
 is a floor, not a trip count: it is inferred from polls about a minute apart, so
 a rental and a return inside the same minute cancel out, a rebalancing van's
 interval counts for nothing, and nothing is counted while the collector was off.

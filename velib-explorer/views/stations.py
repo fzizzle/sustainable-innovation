@@ -167,7 +167,7 @@ else:
         fig = px.line(hourly, x="hour", y=["Empty", "Full"], markers=True,
                       color_discrete_map={"Empty": colours.get("empty_pct"),
                                           "Full": colours.get("full_pct")},
-                      labels={"value": "% of the time", "hour": "Hour (UTC)",
+                      labels={"value": "% of the time", "hour": "Hour (Paris time)",
                               "variable": ""})
         fig.update_layout(height=340, hovermode="x unified",
                           xaxis=dict(dtick=2, range=[-0.5, 23.5]))

@@ -12,7 +12,7 @@ bike is not something the feed can tell anyone.
 
 import pandas as pd
 
-from velib import rentals
+from velib import config, rentals
 
 DOCK_COLUMNS = ("ts", "mechanical", "ebike", "free", "unaccounted", "capacity",
                 "is_renting")
@@ -20,13 +20,13 @@ ACTIVITY_COLUMNS = ("bucket", "rentals", "returns", "uncounted")
 
 
 def _day_start(as_of):
-    return pd.Timestamp(as_of).normalize()
+    return config.day_start(as_of)
 
 
 def dock_history(snapshots, station_id, as_of, start=None):
     """
     The state of one station's docks at every poll from `start` (by default the
-    beginning of as_of's UTC day) up to as_of. mechanical + ebike + free +
+    beginning of as_of's day in Paris) up to as_of. mechanical + ebike + free +
     unaccounted is the capacity, except where the feed reports more bikes and
     free docks than it has docks; there unaccounted is 0 rather than negative.
     """
@@ -59,7 +59,7 @@ def dock_history(snapshots, station_id, as_of, start=None):
 
 def activity(events, station_id, as_of, freq="10min"):
     """
-    One station's rentals and returns per time bucket on as_of's UTC day, up to
+    One station's rentals and returns per time bucket on as_of's Paris day, up to
     as_of, plus how many intervals in the bucket could not be used (a van, a
     capacity change, a station that stopped renting). Buckets with no interval
     at all are absent. Like rentals.rentals_on_day, this is a floor: a rental and

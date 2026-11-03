@@ -53,11 +53,12 @@ colours = {"gap only": look.fault, "combined": look.note,
 current = orderings[orderings["ordering"] == backtest.CURRENT_ORDERING]
 precision = current["precision"].mean()
 random = cutoffs["random"].mean()
+cutoffs = cutoffs.assign(cutoff=config.local(cutoffs["cutoff"]))
 first, last = cutoffs["cutoff"].min(), cutoffs["cutoff"].max()
 ui.page_header(
     "Detector validation",
     scope=f"Lyon, {len(cutoffs)} checks from {first:%d %b %H:%M} to "
-          f"{last:%d %b %H:%M} UTC",
+          f"{last:%d %b %H:%M} (Paris time)",
     lede=(f"The detector's round finds a disabled bike at {precision:.0%} of its "
           f"top {K} stations, against {random:.0%} for stations picked at random."))
 
@@ -76,7 +77,7 @@ for column, label in METHODS.items():
                   dash="dot" if column == "random" else "solid")))
 fig.update_layout(height=380, yaxis=dict(title=f"Share of top {K} with a disabled bike",
                                          tickformat=".0%", range=[0, 1.02]),
-                  xaxis_title="Check (UTC)", legend=dict(orientation="h", y=-0.22))
+                  xaxis_title="Check (Paris time)", legend=dict(orientation="h", y=-0.22))
 ui.chart(fig)
 st.caption("The random line moves with the time of day: more Lyon stations hold "
            "a disabled bike in the afternoon. Read each method against it.")

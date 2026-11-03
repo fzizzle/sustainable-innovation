@@ -18,6 +18,8 @@ freezes, and defaults off.
 
 import pandas as pd
 
+from velib import config
+
 KIND_CLEAN = "clean"
 KIND_AMBIGUOUS = "ambiguous"
 KIND_STALE = "stale"
@@ -94,7 +96,7 @@ DAY_COLUMNS = ("day_rentals", "day_since")
 
 def rentals_on_day(events, as_of):
     """
-    Rentals seen per station on as_of's UTC day, up to as_of.
+    Rentals seen per station on as_of's day in Paris, up to as_of.
 
     Indexed by station_id. day_rentals sums the inferred rentals of the intervals
     that ended that day; day_since is when that day's watching began for the
@@ -111,7 +113,7 @@ def rentals_on_day(events, as_of):
     if events.empty:
         return empty
     as_of = pd.Timestamp(as_of)
-    midnight = as_of.normalize()
+    midnight = config.day_start(as_of)
     today = events[(events["t_end"] > midnight) & (events["t_end"] <= as_of)]
     if today.empty:
         return empty

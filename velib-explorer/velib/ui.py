@@ -539,7 +539,7 @@ def live_tooltip_fields(row):
         today, today_note = "–", "no usable polls yet today"
     else:
         today = str(int(row["day_rentals"]))
-        today_note = f"since {pd.Timestamp(since):%H:%M} UTC"
+        today_note = f"since {config.local(since):%H:%M}"
     return pd.Series({
         "tip_status": status,
         "tip_color": color,
@@ -597,6 +597,9 @@ def _since(began, first_poll=None, now=None):
     """"since 17:03", or "since at least 00:00" for a spell already under way at
     the first poll the panel can see: it began some unknown time before. A spell
     that began on an earlier day than `now` carries its date."""
+    began = config.local(began)
+    now = None if now is None else config.local(now)
+    first_poll = None if first_poll is None else config.local(first_poll)
     earlier_day = now is not None and began.date() != now.date()
     when = f"{began:%d %b %H:%M}" if earlier_day else f"{began:%H:%M}"
     return f"since {'at least ' if began == first_poll else ''}{when}"
@@ -847,7 +850,9 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10,
                             vertical_spacing=between / plot)
     # Each cell runs from its own poll to the next, so the x values are edges:
     # one more than there are columns.
-    edges = [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)]
+    # Drawn in Paris time: plotly shows a timestamp's own wall-clock time.
+    edges = list(config.local(pd.DatetimeIndex(
+        [*slots.columns, slots.columns[-1] + pd.Timedelta(minutes=1)])))
     fig.add_trace(go.Heatmap(
         x=edges, y=list(grid.index), z=grid.to_numpy(), text=cells.to_numpy(),
         zmin=-0.5, zmax=len(states) - 0.5, colorscale=scale, showscale=False,
@@ -884,7 +889,7 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10,
             x=quiet["minutes"] / 60, y=list(quiet.index), orientation="h",
             marker=dict(color=colours), customdata=notes, showlegend=False,
             hovertemplate="%{customdata}<extra></extra>"), row=1, col=2)
-    middle = moves["bucket"] + pd.Timedelta(minutes=bucket_minutes) / 2
+    middle = config.local(moves["bucket"] + pd.Timedelta(minutes=bucket_minutes) / 2)
     width = bucket_minutes * 60_000 * 0.8          # bar width is in milliseconds
     fig.add_trace(go.Bar(
         x=middle, y=moves["rentals"], name="Rentals ↑", width=width,

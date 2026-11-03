@@ -13,7 +13,7 @@ see README, Metrics). A station whose docks are all broken can be both.
 import numpy as np
 import pandas as pd
 
-from velib import geo
+from velib import config, geo
 
 MAX_POLL_MINUTES = 5.0
 POLL_MINUTES = 1.0       # what the last poll of a station stands for
@@ -24,7 +24,7 @@ FULL = "full"
 
 def flag(snapshots):
     """The snapshots sorted by station and time, with minutes, renting, empty,
-    full and hour (UTC) added. Does not mutate the input."""
+    full and hour (Paris time) added. Does not mutate the input."""
     out = snapshots.sort_values(["station_id", "ts"]).reset_index(drop=True)
     following = out.groupby("station_id", sort=False)["ts"].shift(-1)
     minutes = (following - out["ts"]).dt.total_seconds() / 60.0
@@ -36,7 +36,7 @@ def flag(snapshots):
     out["renting"] = renting
     out["empty"] = renting & (out["bikes"] == 0).fillna(False).astype(bool)
     out["full"] = renting & (out["docks_free"] == 0).fillna(False).astype(bool)
-    out["hour"] = out["ts"].dt.hour
+    out["hour"] = config.local(out["ts"]).dt.hour
     return out
 
 
@@ -56,7 +56,7 @@ def _shares(frame, keys):
 
 
 def by_hour(flagged):
-    """Share of renting station-time empty, full and either, by hour of day (UTC).
+    """Share of renting station-time empty, full and either, by hour of day (Paris time).
     Indexed by the hours that have data."""
     hourly = _shares(flagged, ["hour"])
     return hourly[["minutes", "empty_pct", "full_pct", "either_pct"]]
@@ -117,7 +117,7 @@ def _peak_hour(flagged, column):
 
 def station_table(flagged):
     """One row per station, most time empty or full first: share of renting time
-    empty, full and either; the hour (UTC) each most often happens; the mean
+    empty, full and either; the hour (Paris time) each most often happens; the mean
     length in minutes of an empty and a full spell; and the arrondissement."""
     shares = _shares(flagged, ["station_id"])
     places = flagged.groupby("station_id").agg(
@@ -152,7 +152,7 @@ def _arrondissements(snapshots):
 
 def net_flow(events, snapshots):
     """Returns minus rentals per day, by arrondissement (rows, labelled, in
-    number order) and hour of day UTC (columns). Each hour is averaged over the
+    number order) and hour of day in Paris time (columns). Each hour is averaged over the
     days on which it was observed. Intervals longer than MAX_POLL_MINUTES are
     left out: a count spread over a gap cannot be placed in an hour. Negative
     means bikes drain away; positive means they pile up."""
@@ -161,13 +161,14 @@ def net_flow(events, snapshots):
         return pd.DataFrame()
     area = _arrondissements(snapshots)
     net = (usable["returns"].astype(float) - usable["rentals"].astype(float))
-    hour = usable["t_end"].dt.hour
+    when = config.local(usable["t_end"])
+    hour = when.dt.hour
     frame = pd.DataFrame({
         "area": usable["station_id"].map(area).fillna(geo.OUTSIDE).astype(int).values,
         "hour": hour.values,
         "net": net.values,
     })
-    days = (pd.DataFrame({"hour": hour, "day": usable["t_end"].dt.date})
+    days = (pd.DataFrame({"hour": hour, "day": when.dt.date})
             .drop_duplicates().groupby("hour").size())
     summed = frame.groupby(["area", "hour"])["net"].sum().unstack("hour").fillna(0.0)
     per_day = summed / days.reindex(summed.columns).values

@@ -160,16 +160,18 @@ def test_rentals_on_day_totals_each_station_up_to_the_moment_asked():
     assert day.loc["1", "day_since"] == pd.Timestamp(T0)
 
 
-def test_rentals_on_day_starts_again_at_midnight_utc():
+def test_rentals_on_day_starts_again_at_midnight_paris_time():
     """Yesterday's rentals are not today's, and 'since' is never before midnight
-    even when the interval that straddles it began the evening before."""
-    late = 15 * 60 + 58                                           # 23:58 UTC
+    even when the interval that straddles it began the evening before. The day
+    is Paris's: in October it starts at 22:00 UTC."""
+    late = 13 * 60 + 58                                           # 23:58 Paris
     events = rentals.infer_events(frame([
         snap(late, 9, 11), snap(late + 1, 7, 13),                 # 2, yesterday
         snap(late + 3, 6, 14),                                    # 1, ends 00:01
         snap(late + 5, 5, 15),                                    # 1, today
     ]))
-    midnight = pd.Timestamp(T0).normalize() + pd.Timedelta(days=1)
+    midnight = (pd.Timestamp(T0).tz_convert("Europe/Paris").normalize()
+                + pd.Timedelta(days=1)).tz_convert("UTC")
     day = rentals.rentals_on_day(events, midnight + pd.Timedelta(minutes=10))
     assert day.loc["1", "day_rentals"] == 2
     assert day.loc["1", "day_since"] == midnight
