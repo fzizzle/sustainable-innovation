@@ -65,8 +65,8 @@ Full verified coverage, caveats and metric definitions are in
 | Source | Covers | Cadence | Watch out for |
 |---|---|---|---|
 | `archive2021` | 2020-11-26 → 2021-04-09 | 15 min, 61% complete | Lockdown throughout. Not a demand baseline. |
-| `kaggle2025` | 2025-12-02 → 2025-12-16 | 5 min, 99.9% complete | 25 snapshots lost their mechanical/electric split. |
-| `live` | 2026-09-25 → | 15 min | Short. Only source with a free-dock count. |
+| `kaggle2025` | 2025-12-02 → 2025-12-16 | 5 min, 99.9% complete | Not built here or in the repository (see below). 25 snapshots lost their mechanical/electric split. |
+| `live` | 2026-10-01 → 2026-10-04 | 1 min | Short. Only source with a free-dock count. |
 
 Nobody archived Vélib' between April 2021 and December 2025. That gap is real
 and cannot be filled.
@@ -78,6 +78,8 @@ and skips the rest, saying which file is missing:
 - `kaggle2025` needs `velib-data/kaggle_velib_dec2025.parquet`. Kaggle blocks
   scripted downloads, so fetch `velib_concat.parquet` by hand from
   `kaggle.com/datasets/adrienmorel97/velib-data` and save it under that name.
+  It is not built at present, so the app, hosted or local, has no December
+  2025 data and Era comparison compares the archive with the live log only.
 - `live` uses the old 15-minute log `velib-data/velib_extended.csv` if it is
   there, and otherwise the collector's own Paris snapshots.
 
