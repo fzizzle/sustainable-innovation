@@ -136,12 +136,11 @@ def test_heat_ramp_runs_calm_to_caution_to_fault():
 
 
 def test_heat_ramp_blends_between_its_stops():
-    """Pinned to one theme so the arithmetic is checked against real numbers."""
-    themes.save_choice(config.THEME_FILE, "nocturne")
+    """Checked against the app's theme, so the arithmetic meets real numbers."""
     colours = ui.heat_columns(pd.Series([0.0, 0.25, 1.0]))
-    assert colours.loc[0].tolist() == [43, 158, 115]
-    assert colours.loc[1].tolist() == [137, 170, 89]     # halfway calm -> caution
-    assert colours.loc[2].tolist() == [242, 97, 79]
+    assert colours.loc[0].tolist() == [94, 156, 108]
+    assert colours.loc[1].tolist() == [135, 139, 61]     # halfway calm -> caution
+    assert colours.loc[2].tolist() == [199, 55, 47]
 
 
 def test_heat_ramp_clamps_and_draws_a_missing_score_as_healthy():
@@ -221,7 +220,7 @@ def test_tooltip_explains_the_suspicion_in_labelled_rows():
 def test_tooltip_for_a_station_below_the_bar_is_not_called_flagged():
     html = ui.live_tooltip_html(_tip_row(is_flagged=False, pct=40))
     assert "Flagged" not in html
-    assert "Below the bar" in html
+    assert "Not flagged" in html
 
 
 def test_tooltip_for_an_out_of_service_station_drops_the_suspicion_rows():
@@ -266,10 +265,10 @@ def test_tooltip_hides_rather_than_omits_the_optional_sections():
     assert closed["tip_signals_display"] == "none"
 
 
-def test_the_picked_theme_drives_every_colour_helper():
-    assert ui.theme().key == themes.DEFAULT
-    themes.save_choice(config.THEME_FILE, "papier")
-    papier = themes.THEMES["papier"]
+def test_the_app_theme_drives_every_colour_helper():
+    """The app has one look, whatever was once saved as a choice."""
+    themes.save_choice(config.THEME_FILE, "nocturne")
+    papier = themes.THEMES[themes.DEFAULT]
     assert ui.theme() is papier
     hot = ui.heat_columns(pd.Series([1.0])).loc[0].tolist()
     assert hot == list(themes.rgb(papier.fault))
@@ -277,14 +276,13 @@ def test_the_picked_theme_drives_every_colour_helper():
     assert ui.metric_colors()["empty_pct"] == papier.caution
     assert ui.source_color_map()[ui.SOURCE_LABELS["live"]] == papier.ok
     assert ui.bar_column("Score", 5)["type_config"]["color"] == papier.fault
-    assert ui.rgba(papier.ground, 220) == [244, 241, 234, 220]
+    assert ui.rgba(papier.ground, 220) == [232, 236, 235, 220]
 
 
-def test_the_tooltip_card_follows_the_picked_theme():
+def test_the_tooltip_card_follows_the_app_theme():
     """deck.gl draws the tooltip outside the page stylesheet, so its colours are
     written into the markup and must come from the active theme."""
-    themes.save_choice(config.THEME_FILE, "papier")
-    papier = themes.THEMES["papier"]
+    papier = themes.THEMES[themes.DEFAULT]
     style = ui.live_tooltip_style()
     assert (style["backgroundColor"], style["color"]) == (papier.surface, papier.text)
     assert ui.live_tooltip_fields(_tip_row())["tip_color"] == papier.fault
@@ -346,8 +344,7 @@ def test_station_day_chart_has_one_row_per_dock_slot_and_one_cell_per_poll():
 
 def test_station_day_chart_gives_each_state_its_own_band_of_the_colour_scale():
     """Six states, so state k must own k/6..(k+1)/6 and land in the middle."""
-    themes.save_choice(config.THEME_FILE, "papier")
-    papier = themes.THEMES["papier"]
+    papier = themes.THEMES[themes.DEFAULT]
     strip = ui.station_day_figure(*_station_day()).data[0]
     assert (strip.zmin, strip.zmax) == (-0.5, 5.5)
     bands = {round(edge * 6): colour for edge, colour in strip.colorscale[::2]}
@@ -384,9 +381,9 @@ def test_docks_label_counts_in_plain_words():
 
 def test_a_flagged_stations_tooltip_says_how_many_docks_are_flagged():
     fields = ui.live_tooltip_fields(_tip_row())               # 4 unaccounted
-    assert fields["tip_status"] == "Flagged · 4 docks · suspicion 81%"
+    assert fields["tip_status"] == "Flagged: 4 docks unaccounted, suspicion 81%"
     one = ui.live_tooltip_fields(_tip_row(broken_estimate=1, gap=1))
-    assert one["tip_status"] == "Flagged · 1 dock · suspicion 81%"
+    assert one["tip_status"] == "Flagged: 1 dock unaccounted, suspicion 81%"
 
 
 def test_a_station_below_the_bar_has_no_flagged_docks_to_report():

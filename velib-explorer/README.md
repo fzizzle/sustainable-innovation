@@ -1,6 +1,17 @@
-# Vélib' Data Explorer
+# Vélib' maintenance tool
 
-Streamlit app for the SUSI Bike Sharing Evolution project (ESILV, Autumn 2026).
+Streamlit app for the SUSI Bike Sharing Evolution project (ESILV, Autumn 2026):
+which stations need a mechanic, which need a van, and the evidence behind both.
+
+## Pages
+
+| Page | What it answers | Data |
+|---|---|---|
+| **Broken bike detector** (opens first) | Which stations to send a mechanic to, in what order | Paris snapshots |
+| **Detector validation** | Does the ranking beat chance? A backtest on Lyon, plus a blind field check for Paris | `data/backtest_*.parquet`, built by `python3 -m velib.backtest --save` |
+| **Historical analysis** | How empty and full rates compare between 2020–21 and 2026 | `archive2021`, `live` |
+| **Problem stations** | Which stations are chronically empty or full, and where | `archive2021` or `live` |
+| **Rebalancing** | Where and when bikes drain away or pile up | Paris snapshots |
 
 ## Setup
 
@@ -31,20 +42,18 @@ Dependencies come from `velib-explorer/requirements.txt`. No secrets are needed.
 The hosted copy differs from a local one in three ways:
 
 - **It shows the data that is in the repository.** The host starts from a fresh
-  checkout, so the Broken bikes and Live map pages show the snapshots last
+  checkout, so the detector and Rebalancing pages show the snapshots last
   pushed to GitHub. Push new snapshot files to update it.
-- **The collector does not last there.** "Start collecting" works, but the host
-  puts idle apps to sleep and wipes the disk on every restart, so anything it
-  collects is lost. Collect on your own machine and push.
-- **The record pages (Overview to Era comparison) show the built datasets that
-  are in the repository** (`data/*.parquet`). Rebuild with `python3 -m velib.build`
+- **Collect on your own machine and push.** The host puts idle apps to sleep and
+  wipes the disk on every restart, so a collector there would lose its data.
+- **Historical analysis and Problem stations show the built datasets that are in
+  the repository** (`data/*.parquet`). Rebuild with `python3 -m velib.build`
   and push to update them.
 
 Streamlit reads `.streamlit/config.toml` from the directory it is started in:
 `velib-explorer/` locally, the repository root when hosted. The root
 `.streamlit/config.toml` is a copy of the app's, and a test keeps them equal;
-without it the hosted app would not serve its own fonts. The theme is a setting
-of the server, so everyone viewing the hosted app sees the same one.
+without it the hosted app would not serve its own fonts.
 
 ## The data collector
 
@@ -98,7 +107,7 @@ ground-truth validation city.
 
 ## Filtering by arrondissement
 
-Every page of The record has an **Arrondissements** filter in the sidebar. Leave
+Historical analysis and Problem stations have an **Arrondissements** filter in the sidebar. Leave
 it empty for the whole study area; the choice follows you from page to page.
 
 A station's arrondissement is worked out from its coordinates (`velib/geo.py`)
@@ -130,21 +139,21 @@ python3 -m pytest
 
 ## Look and feel
 
-The app's look is **Graphite** (neutral dark, one typeface). Three more are kept
-in reserve and can be picked from **Theme** in the sidebar: **Nocturne**
-(ink-green, serif headlines), **Signal** (condensed capitals, hazard yellow) and
-**Papier** (light, for the printed report). The default is `DEFAULT` in
-`velib/themes.py`, mirrored in `.streamlit/config.toml` for the first paint. The choice is saved to `data/theme.txt`, so it survives a refresh and a
-restart. It is a setting of the app, not of a browser tab: Streamlit's own theme
-options are server-wide, so everyone looking at the same server sees the same
-theme.
+One look, **Zinc**: a light, cool grey working surface, IBM Plex Sans throughout,
+and colour only where it carries meaning. Green is a mechanical bike or "ok",
+blue an electric bike or "full", amber "empty", red an unaccounted dock or a
+fault. The distinctive element is the **dock strip**: a station drawn as its row
+of docks (`ui.dock_strip_html`), used for the detector's round.
 
-A theme is one entry in `velib/themes.py`. It names its colours by the job they
-do — `ok`, `caution`, `fault`, `note`, `accent` … — never by hue, and
-`tests/test_themes.py` checks every theme for legibility and completeness. To add
-a look, add a `Theme(...)` there; nothing else needs to change. Views never
-hard-code a colour; they use:
+Themes live in `velib/themes.py`; the active one is `DEFAULT`, mirrored in
+`.streamlit/config.toml` for the first paint. The older looks (Graphite,
+Nocturne, Signal, Papier) are still defined there but not offered. A theme names
+its colours by the job they do — `ok`, `caution`, `fault`, `note`, `accent` … —
+never by hue, and `tests/test_themes.py` checks every theme for legibility and
+completeness. Views never hard-code a colour; they use:
 
+- **Page header** — `ui.page_header(title, scope, lede)`: the title, the data
+  shown, and the one sentence to take away.
 - **Heat ramp** — `ui.heat_columns(share)` for map dots, `ui.heat_scale()` for
   Plotly continuous colour, `ui.heat_legend(low, high, title)` for the bar under
   a map. Calm → caution → fault.
@@ -155,17 +164,16 @@ hard-code a colour; they use:
 - **Tables** — `ui.rate_columns(frame)` and `ui.bar_column(label, ceiling)`.
 - **Charts** — `ui.chart(fig)`, never `st.plotly_chart` directly: Streamlit's
   default chart theme would repaint the template.
-- **Anything else** — `ui.theme()` for the active theme, `ui.rgba(colour, alpha)`
-  for a map layer.
+- **Anything else** — `ui.theme()`, and `ui.rgba(colour, alpha)` for a map layer.
 
 Fonts are shipped in `static/fonts` and served by the app itself
 (`server.enableStaticServing`), so the pages do not depend on a third-party font
 host. Restart Streamlit after changing `.streamlit/config.toml`.
 
-Views live in `views/` and are registered, grouped and titled in `app.py`. The
-directory is deliberately not called `pages/`: with that name Streamlit serves a
-deep link on a freshly started server without running `app.py`, and the grouped
-navigation disappears.
+Views live in `views/` and are registered and titled in `app.py`. The directory
+is deliberately not called `pages/`: with that name Streamlit serves a deep link
+on a freshly started server without running `app.py`, and the navigation
+disappears.
 
 ## Known limitation: colliding station names
 
@@ -183,7 +191,7 @@ observations as the dataset has snapshots.
 Ranks stations for mechanics' morning rounds from public GBFS data alone.
 
     ./run_poller.sh            # start collecting Paris + Lyon every 60 s
-    streamlit run app.py       # "Broken bikes" and "Live map" pages
+    streamlit run app.py       # the Broken bike detector page
 
 ### Collecting data
 
@@ -196,11 +204,8 @@ collected stays in `data/snapshots/<city>/<date>.parquet`.
     ./run_poller.sh status
     ./run_poller.sh stop
 
-The **Broken bikes** and **Live map** pages show the same thing in the sidebar —
-whether it is collecting, how long ago the last successful poll was, how many
-polls today holds — with a Start/Stop button that drives the same collector. A
-collector that is alive but has written nothing for 5 minutes is shown as
-stalled; check `poller.log`. There is only ever one collector: `start` is a
+A collector that is alive but has written nothing for 5 minutes is stalled;
+check `poller.log`. There is only ever one collector: `start` is a
 no-op if one is already running. It does **not** survive a reboot — start it
 again afterwards. `python3 -m velib.poller run` polls in the foreground instead.
 
@@ -215,18 +220,19 @@ Validated on Lyon, whose GBFS publishes `num_vehicles_disabled`. Vélib' does no
 which is why Lyon is the test set and Paris is the application. Results and the
 honest baselines are in `../docs/validation-log.md`.
 
-### Live map (Les Halles proof of concept)
+### The detector page
 
-The **Live map** page colours every renting station in the densest hub — Les
-Halles / Châtelet — by how strongly the detector suspects a broken bike, green to
-red: colour is the likelihood `w·gap_score + (1−w)·staleness` (a **relative
-suspicion index in [0,1], not a calibrated probability**, and unverifiable on
-Paris). A flagged station is drawn large with a pale ring, sized by the estimated
-broken count `max(dock gap, 0)`, and carries that count as a number on its disc:
-how many of its docks are flagged. The headline, the hover card and the station
-panel give the same count in words. The rest stay small. A scrubber replays the
-collected history; the page auto-refreshes every 60 s, which is as fresh as the
-once-a-minute GBFS feed gets. The focus box is `config.LIVE_FOCUS`.
+The map covers the whole study area. A **flagged** station is drawn red, sized
+by its unaccounted docks `max(dock gap, 0)` with that number on it; renting
+stations that are not flagged are small grey dots; out-of-service stations are
+rings. Beside the map, the **round** lists the flagged stations, most
+unaccounted docks first, each drawn as its dock strip. Below it, **Full
+ranking** has every renting station with a CSV download, and the
+out-of-service stations listed apart. The page refreshes every 60 s, as fresh
+as the once-a-minute feed gets.
+
+Suspicion is `L = w·gap_score + (1−w)·staleness`, a **relative index in [0,1],
+not a calibrated probability**, and unverifiable on Paris.
 
 Hovering a station shows its docks, the signals behind its suspicion, and the
 rentals seen there that UTC day with the time the count starts from. That total
@@ -234,7 +240,7 @@ is a floor, not a trip count: it is inferred from polls about a minute apart, so
 a rental and a return inside the same minute cancel out, a rebalancing van's
 interval counts for nothing, and nothing is counted while the collector was off.
 
-Above the map, **Follow live** keeps the page on the latest poll; switch it off
+Above the map, **Follow latest** keeps the page on the latest poll; switch it off
 and the slider beside it replays any poll collected so far, with everything on
 the page (flags, tooltips, the panel below) recomputed as of that moment.
 
@@ -242,7 +248,7 @@ Clicking a station opens a panel under the map with its day so far, one row per
 dock: time runs left to right and each row is coloured by what it held at each
 poll — a mechanical bike, an electric one, nothing (free), or unaccounted for.
 Beneath it are the rentals and returns seen per ten minutes. The clicked station
-wears an accent ring; click it again, or click empty map, to close the panel.
+wears a dark ring; click it again, or click empty map, to close the panel.
 
 The rows are **slots, not the station's numbered docks**. The feed publishes
 counts per station and never says which dock is which, so `history.slot_history`
@@ -293,13 +299,12 @@ backtest (`python3 -m velib.backtest`) replays the detector at 12 moments over
 gap alone 0.92 (2.4x random), 50/50 blend 0.69 (1.7x), staleness alone 0.19
 (below random, 0.45x), random 0.41. The gap beat random at every moment and was
 never below the blend. Staleness stays below chance with a ten-times weaker
-prior too, so it is not just thin data. The Broken bikes and Live map pages
-therefore start with the weight on the dock gap alone; the slider still blends
+prior too, so it is not just thin data. The detector therefore starts with the weight on the dock gap alone; the slider still blends
 staleness back in. The moments are not independent (a bike that stays broken
 counts at several), and Lyon is the only city that can be checked. See
 `../docs/validation-log.md`.
 
-**The round is ordered by the absolute dock gap.** The Broken bikes score is
+**The round is ordered by the absolute dock gap.** The ranking score is
 `w·max(gap, 0) + (1−w)·staleness·suspect_bikes`, a count of suspect units, so at
 the default `w = 1` a station with 23 unaccounted docks comes before a full one
 with 4. The old score, `gap_score × suspect_bikes`, did the reverse; on Lyon the
@@ -312,19 +317,15 @@ blend figures above were measured with the old score; see
 `../docs/validation-log.md` for both.
 
 With the weight on the gap alone, likelihood is the gap score, `gap / 6` capped
-at 1, so the default confidence bar of 0.75 flags a station only when at least
-5 of its docks are unaccounted for.
+at 1, so the default suspicion threshold of 0.75 flags a station only when at
+least 5 of its docks are unaccounted for. The sidebar says so under the controls.
 
-The live map is a **dispatch tool**, not a browser: a station is **flagged** only
-when it is renting, its likelihood clears the sidebar **confidence** bar (default
-0.75), and its dock gap has **persisted** for at least K consecutive polls
-(default 3 ≈ 3 min, so rebalancing vans and one-poll blips don't trigger it).
-The headline is **confidence-weighted units** `Σ L·max(g,0)` over the flagged set,
-which discounts each station by its own suspicion rather than summing raw gaps (a
-weighted count, not a calibrated expectation — `L` is not a probability).
-Unflagged stations are dimmed to context. The methodology panel cites the
-staleness (Kaspi–Raviv–Tzur 2016; Poisson/exponential), turnover (empirical-Bayes
-shrinkage) and validation (precision@k) methods with links.
+A station is **flagged** only when it is renting, its suspicion reaches the
+sidebar **threshold** (default 0.75), and its dock gap has **persisted** for at
+least K consecutive polls (default 3, about 3 min, so rebalancing vans and
+one-poll errors do not trigger it). The Method panel cites the staleness
+(Kaspi–Raviv–Tzur 2016) and turnover (empirical-Bayes shrinkage) methods; the
+Detector validation page shows the evidence.
 
 **Do not trust `last_reported`.** In both feeds it is a per-station hardware
 heartbeat that lags the data badly — it advances for 0-3 stations a minute while

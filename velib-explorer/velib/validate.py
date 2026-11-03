@@ -68,6 +68,15 @@ def precision_at_k(ranked, labels, k=20):
     return sum(bool(truth.get(s, False)) for s in top) / len(top)
 
 
+def units_at_k(ranked, labels, k=20):
+    """Disabled bikes at the top k ranked stations: what a round of k visits
+    would reach, rather than whether each stop had at least one."""
+    if ranked.empty:
+        return 0
+    counts = dict(zip(labels["station_id"], labels["disabled_bikes"]))
+    return int(sum(counts.get(s, 0) for s in ranked["station_id"].head(k)))
+
+
 def baseline_random(labels, k=20, seed=0, trials=200):
     """
     Expected precision@k from picking k stations at random, computed
