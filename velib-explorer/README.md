@@ -287,13 +287,21 @@ refresh or a shared link reopens the same view rather than the defaults.
 any moment, so random precision@20 is already ~0.40-0.45. Read the lift over
 random, never the raw precision.
 
-**On the data collected so far, the dock gap does the work, not the blend.**
-The blend-weight sweep (`velib.sweep.sweep_weights`) shows precision@20 rising
-monotonically as the weight shifts from staleness toward the dock gap, not
-peaking in the middle — the gap alone is significant (binomial p <= 0.0005),
-the 50/50 blend is weaker, and staleness alone has not beaten chance yet.
-Staleness has not had enough hours of data for a fair test, not been
-disproven. See `../docs/validation-log.md` for the numbers and the caveats.
+**The dock gap does the work, not the blend, so it is the default.** A rolling
+backtest (`python3 -m velib.backtest`) replays the detector at 12 moments over
+1–4 Oct on Lyon, each using only the data known then. Mean precision@20: dock
+gap alone 0.92 (2.4x random), 50/50 blend 0.69 (1.7x), staleness alone 0.19
+(below random, 0.45x), random 0.41. The gap beat random at every moment and was
+never below the blend. Staleness stays below chance with a ten-times weaker
+prior too, so it is not just thin data. The Broken bikes and Live map pages
+therefore start with the weight on the dock gap alone; the slider still blends
+staleness back in. The moments are not independent (a bike that stays broken
+counts at several), and Lyon is the only city that can be checked. See
+`../docs/validation-log.md`.
+
+With the weight on the gap alone, likelihood is the gap score, `gap / 6` capped
+at 1, so the default confidence bar of 0.75 flags a station only when at least
+5 of its docks are unaccounted for.
 
 The live map is a **dispatch tool**, not a browser: a station is **flagged** only
 when it is renting, its likelihood clears the sidebar **confidence** bar (default
