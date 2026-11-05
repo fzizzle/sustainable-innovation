@@ -1,55 +1,165 @@
-# Sustainable Innovation: Vélib' maintenance
+# Vélib' maintenance
 
-Coursework for the SUSI *Bike Sharing Evolution* project (ESILV, Autumn 2026).
-The question: using only public open data, can we tell a Vélib' maintenance
-team **which stations need a mechanic, which need a van, and why**?
+**Find the broken bikes before the riders do, using nothing but open data.**
 
-The answer so far is a Streamlit app with a broken-bike detector. The detector
-ranks stations by the **dock gap**, the number of docks that hold neither a
-bike nor a free space (`capacity − bikes − free docks`). Lyon's feed publishes
-how many bikes are disabled at each station, so we can check the detector
-there. In a rolling backtest over 1–4 Oct 2026, its top 20 stations held a
-disabled bike about 90% of the time. Random picks managed about 41%, so that
-is roughly 2.3× better than chance.
+Paris has about 1,400 Vélib' stations, and the city's public feed never says
+which bikes are broken. This app reads that feed every minute and works it out.
+It produces a ranked morning round for a mechanic, a list of the stations a
+rebalancing van should visit, and the evidence behind every flag.
 
-## Repository layout
+It was built for the SUSI *Bike Sharing Evolution* project at ESILV in autumn
+2026.
+
+![The broken bike detector: a map of central Paris with flagged stations in red, and the morning round beside it](docs/images/detector.png)
+
+## The idea in one line
+
+A station's docks hold a bike or stand free. A dock that does neither is
+**unaccounted for**: a disabled bike, a broken dock, or a dock that has stopped
+reporting.
+
+```
+dock gap = capacity − bikes − free docks
+```
+
+The feed publishes all three numbers, so the gap is free to compute. In the
+best case, a gap that persists means a mechanic is needed there.
+
+## Does it work?
+
+Vélib' does not publish its broken-bike counts, but Lyon's bike-share feed
+does, and Lyon uses the same data standard. So the detector was replayed on
+Lyon at 24 past moments, each time seeing only the data available then, and
+scored against Lyon's own count.
+
+| | Top 20 stations holding a disabled bike | vs random |
+|---|---|---|
+| **Dock gap (the detector)** | **91%** | **2.3×**, ahead of random at 24 of 24 checks |
+| Random stations | 41% | 1.0× |
+| Staleness alone (time since a rental) | 20% | 0.5× |
+
+![Detector validation: precision at each of 24 checks over 2–4 Oct, the dock gap far above random](docs/images/validation.png)
+
+Ordering the round by the size of the gap, rather than by a blended score,
+reaches about **13% more disabled bikes per round**. That choice was made on
+1–2 Oct and confirmed on 3–4 Oct. All results, including the ones that did not
+work, are in [`docs/validation-log.md`](docs/validation-log.md).
+
+## What's inside
+
+### 1. Broken bike detector
+
+The live dispatch board, and the page the app opens on. The map shows every
+station in central Paris. A flagged station is a red circle sized by its
+unaccounted docks. The **round** beside the map lists the flagged stations,
+biggest gap first, and draws each one as its row of docks:
+🟩 mechanical bike, 🟦 electric bike, ⬜ free dock, 🟥 unaccounted. The page refreshes every minute. A time slider
+replays any poll collected so far, and the URL keeps the view, so a shared link
+opens the same thing.
+
+Click a station and it explains itself: the rule's own arithmetic, laid out as
+three cards.
+
+![Why a station is flagged: unaccounted docks, time since a rental, and the suspicion gauge](docs/images/station-why.png)
+
+Below the cards is the station's whole day, one row per dock. Each row is
+coloured by what its dock held at each poll. The bar at the end of a row shows
+how long that dock has sat untouched, and the rentals and returns seen every
+ten minutes run underneath.
+
+![A station's day: 33 docks unaccounted all day, with rentals and returns below](docs/images/station-day.png)
+
+### 2. Detector validation
+
+The backtest above, run live. The page also prepares a **blind field walk** for
+Paris. It mixes top-ranked stations with random controls on one sheet, with no
+scores on it, so whoever walks it cannot tell which stations are "supposed" to
+be broken.
+
+### 3. Historical analysis
+
+How often stations were empty or full in 2020–21 compared with 2026, by hour
+and by day type, with a filter by arrondissement.
+
+![Historical analysis: empty and full rates by hour, 2020–21 against 2026](docs/images/historical.png)
+
+### 4. Problem stations
+
+The stations that are chronically empty or full, on a map and in a table.
+
+![Problem stations: a heat map of central Paris by share of time empty or full](docs/images/problem-stations.png)
+
+### 5. Rebalancing
+
+When the network drains or fills up, and which stations need a van at which
+hour.
+
+![Rebalancing: empty and full by hour of day, and the stations that need a van](docs/images/rebalancing.png)
+
+## Try it
+
+```bash
+git clone https://github.com/fzizzle/sustainable-innovation.git
+cd sustainable-innovation/velib-explorer
+python3 -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+The repository ships its data, so the app works right away with no API keys.
+To collect fresh data from Paris and Lyon every minute, run:
+
+```bash
+./run_poller.sh start      # status | stop
+```
+
+The test suite has 361 tests and takes about 15 s:
+
+```bash
+python3 -m pytest
+```
+
+The [app README](velib-explorer/README.md) covers rebuilding the datasets,
+hosting on Streamlit Community Cloud, the metric definitions and the method in
+full.
+
+## The data
+
+| Source | Covers | Used for |
+|---|---|---|
+| Live GBFS feeds, Paris and Lyon (collected here) | 1–4 Oct 2026, every 60 s | Detector, validation, rebalancing |
+| Upstream Vélib' archive | 26 Nov 2020 → 9 Apr 2021, every 15 min | Historical comparison (collected during lockdown) |
+
+Nobody archived Vélib' between April 2021 and December 2025, and that gap
+cannot be filled. Paris data covers the dense centre, roughly the 1st to 11th
+arrondissements and 292 stations. Lyon is not clipped, because it is the
+validation city.
+
+## Honest limits
+
+- **Four days of data.** The results hold over 1–4 Oct 2026. More data, and a
+  test on days nobody has looked at, come next. See the plan below.
+- **Paris cannot be scored from the feed.** Lyon stands in for it, and on Lyon
+  the gap partly rebuilds the label it is scored against. The blind field walk
+  is the independent check.
+- **A gap does not say what is broken.** It cannot tell a broken bike from a
+  broken dock or a dock that is not reporting. Either way, a mechanic should go.
+- **Staleness did not help.** The second signal, a Kaspi-style "too long
+  without a rental" score, scored below random. It stays in the app as context
+  but is off by default.
+
+## Built with
+
+Python 3.14 · Streamlit · pandas · pydeck · Plotly · statsmodels · pytest
+
+## Repository
 
 | Path | What it is |
 |---|---|
-| [`velib-explorer/`](velib-explorer/) | The app, its `velib` package, the collector (`velib.poller`), tests and the built datasets. **Start here:** its [README](velib-explorer/README.md) covers setup, pages, data and method. |
-| [`velib-data/`](velib-data/) | A copy of the 2020–21 upstream archiver, rewritten for the live endpoint (15-minute Paris log), plus a one-off analysis of the archive. |
-| [`docs/validation-log.md`](docs/validation-log.md) | Every detector result, dated and append-only. Old entries stay when newer ones replace them. |
-| [`docs/broken-bike-detector-build-log.md`](docs/broken-bike-detector-build-log.md) | Review rulings and open questions from building the detector. |
-| [`docs/superpowers/plans/`](docs/superpowers/plans/) | Specs and implementation plans, one file each, named by date. The newest is the [improvement plan of 2026-11-05](docs/superpowers/plans/2026-11-05-improvement-plan.md). |
+| [`velib-explorer/`](velib-explorer/) | The app, the `velib` package, the collector, the tests and the built datasets |
+| [`velib-data/`](velib-data/) | A copy of the 2020–21 upstream archiver, pointed at the live endpoint |
+| [`docs/validation-log.md`](docs/validation-log.md) | Every detector result, dated and append-only |
+| [`docs/broken-bike-detector-build-log.md`](docs/broken-bike-detector-build-log.md) | Review rulings and open questions from the build |
+| [`docs/superpowers/plans/`](docs/superpowers/plans/) | Specs and plans by date. Next up: the [improvement plan](docs/superpowers/plans/2026-11-05-improvement-plan.md) and the [UI/UX review](docs/superpowers/plans/2026-11-05-ui-ux-review.md) |
 
-## Quick start
-
-```bash
-cd velib-explorer
-python3 -m pip install -r requirements.txt
-streamlit run app.py            # the built datasets are in the repo
-python3 -m pytest               # 361 tests, about 15 s
-```
-
-To collect fresh data (Paris and Lyon, every 60 s), run
-`./run_poller.sh start`. To rebuild the record datasets, run
-`python3 -m velib.build`. Both are described in the
-[app README](velib-explorer/README.md).
-
-## Data at a glance
-
-| Source | Covers | Notes |
-|---|---|---|
-| 2020–21 archive | 2020-11-26 → 2021-04-09 | Collected during lockdown, so it is not a normal demand baseline |
-| Collected snapshots | 2026-10-01 → 2026-10-04 | Paris and Lyon, 1-minute polls. The detector runs on these. |
-
-Nobody archived Vélib' between April 2021 and December 2025, and that gap
-cannot be filled. Paris data covers central Paris only (roughly the 1st to 11th
-arrondissements). Lyon is not clipped, because it is the validation city.
-
-## Branches
-
-`velib-explorer` is the default branch and holds the latest stable work.
-Everything else lives on a short-lived branch named by type, such as
-`feat/…`, `fix/…`, `docs/…` or `data/…`, and is merged through a pull request.
-GitHub deletes a branch once its pull request is merged.
+`velib-explorer` is the default branch. Work happens on short-lived `feat/…`,
+`fix/…`, `docs/…` or `data/…` branches and is merged through a pull request.
