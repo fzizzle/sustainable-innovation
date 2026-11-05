@@ -13,6 +13,21 @@
 
 ---
 
+## Status, 2026-11-05
+
+Done on branch `ui-ux-pass`: U1–U18 and U20. Open: **U19** (French), which waits on Fred's decision.
+
+- **U1.** `ui.freshness` drives a badge on every page that reads collected data. The archives carry their dates in the scope instead. `collection_panel` was deleted, not restored: the badge covers its status, and a hosted app cannot run a collector. `python3 -m velib.poller start|stop|status` remains.
+- **U2, U3.** A station opens in place of the round, from the map or from a round row, with "← Back to the round". The day chart sits under the map at full width. The map's view no longer moves between reruns.
+- **U4.** The rule is "at least [5] unaccounted docks, held for [3] minutes" (`detect.flagged`). The suspicion line and the weight moved into "Advanced (analysts)" and are off by default, pending B1.
+- **U5.** Unaccounted cells are hatched, and flagged map circles get a dark ring. `test_themes` checks ok against fault under simulated deuteranopia and protanopia (ΔE ≥ 15).
+- **U11.** The round can be ordered as a walk (nearest neighbour, `geo.walking_order`) and downloaded as a printable sheet with a "fixed / nothing found" box per stop. Recording those marks in the app is still to do, with A3.
+- **U14.** "Longest empty" and "Longest full" are new columns (`rebalance.station_table`). The averages are still computed.
+- **U18.** On screens under 640 px the round comes before the map. Checked at 390 px wide in headless Chromium. Not checked on a real phone.
+- **U20.** The token passed AA already. Streamlit was fading captions to 60% opacity, which brought them to about 2.6:1. The stylesheet resets the opacity, and a test keeps it reset.
+
+The screenshots in `docs/images/` were re-captured after the changes.
+
 ## Findings, by priority
 
 ### P1: would mislead someone, or hides something important

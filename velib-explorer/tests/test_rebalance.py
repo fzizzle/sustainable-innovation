@@ -120,6 +120,15 @@ def test_station_table_ranks_by_time_empty_or_full():
     assert bad["arrondissement"] == "3e"
 
 
+def test_station_table_keeps_each_stations_longest_spell():
+    """Two empty spells of 2 and 4 minutes: the mean is 3, the longest 4."""
+    table = rebalance.station_table(rebalance.flag(frame(series("ee.eeee.ff."))))
+    row = table.iloc[0]
+    assert row["empty_spell"] == pytest.approx(3.0)
+    assert row["longest_empty"] == pytest.approx(4.0)
+    assert row["longest_full"] == pytest.approx(2.0)
+
+
 def test_station_table_finds_the_hour_with_most_empty_and_full_minutes():
     rows = series("e" * 5, start=0) + series("e" * 20, start=60) + series("f" * 3, start=120)
     table = rebalance.station_table(rebalance.flag(frame(rows)))

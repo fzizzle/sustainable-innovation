@@ -50,8 +50,8 @@ look = ui.theme()
 colours = {"gap only": look.fault, "combined": look.note,
            "staleness only": look.caution, "random": look.past}
 
-current = orderings[orderings["ordering"] == backtest.CURRENT_ORDERING]
-precision = current["precision"].mean()
+# The headline and the methods table read the same series, so they agree.
+precision = cutoffs["gap only"].mean()
 random = cutoffs["random"].mean()
 cutoffs = cutoffs.assign(cutoff=config.local(cutoffs["cutoff"]))
 first, last = cutoffs["cutoff"].min(), cutoffs["cutoff"].max()
@@ -59,8 +59,9 @@ ui.page_header(
     "Detector validation",
     scope=f"Lyon, {len(cutoffs)} checks from {first:%d %b %H:%M} to "
           f"{last:%d %b %H:%M} (Paris time)",
-    lede=(f"The detector's round finds a disabled bike at {precision:.0%} of its "
-          f"top {K} stations, against {random:.0%} for stations picked at random."))
+    lede=(f"Ranked by its dock gap, the detector finds a disabled bike at "
+          f"{precision:.0%} of its top {K} stations, against {random:.0%} for "
+          "stations picked at random."))
 
 st.caption(
     "Each check replays the detector at a past moment using only the data known "
@@ -77,24 +78,26 @@ for column, label in METHODS.items():
                   dash="dot" if column == "random" else "solid")))
 fig.update_layout(height=380, yaxis=dict(title=f"Share of top {K} with a disabled bike",
                                          tickformat=".0%", range=[0, 1.02]),
-                  xaxis_title="Check (Paris time)", legend=dict(orientation="h", y=-0.22))
+                  xaxis_title="Check (Paris time)", margin=dict(r=210))
+ui.label_line_ends(fig, gap=0.06)
 ui.chart(fig)
 st.caption("The random line moves with the time of day: more Lyon stations hold "
            "a disabled bike in the afternoon. Read each method against it.")
 
 st.subheader("Methods compared")
+# Shares are written as percentages everywhere on the page.
 methods = pd.DataFrame({
     "Method": [METHODS[c] for c in METHODS],
-    "Mean precision": [cutoffs[c].mean() for c in METHODS],
+    "Mean precision": [100 * cutoffs[c].mean() for c in METHODS],
     "Times random": [(cutoffs[c] / cutoffs["random"]).mean() for c in METHODS],
-    "Worst check": [cutoffs[c].min() for c in METHODS],
+    "Worst check": [100 * cutoffs[c].min() for c in METHODS],
     "Checks beating random": [f"{int((cutoffs[c] > cutoffs['random']).sum())} of {len(cutoffs)}"
                               if c != "random" else "" for c in METHODS],
 })
 st.dataframe(methods, width="stretch", hide_index=True, column_config={
-    "Mean precision": ui.bar_column("Mean precision", 1, "%.2f", look.text),
+    "Mean precision": ui.bar_column("Mean precision", 100, "%.0f%%", look.text),
     "Times random": st.column_config.NumberColumn(format="%.2f×"),
-    "Worst check": st.column_config.NumberColumn(format="%.2f")})
+    "Worst check": st.column_config.NumberColumn(format="%.0f%%")})
 st.caption("The dock gap alone is what the detector uses by default. Staleness "
            "on its own does worse than random, and blending it in lowers "
            "precision.")
@@ -103,18 +106,21 @@ left, right = st.columns(2, gap="large")
 with left:
     st.subheader("Order of the round")
     order = (orderings.groupby("ordering")[["precision", "units"]].mean()
-             .reindex(list(backtest.ORDERINGS)).reset_index())
+             .reindex(list(backtest.ORDERINGS)).reset_index()
+             .assign(precision=lambda f: 100 * f["precision"]))
     st.dataframe(order.rename(columns={
         "ordering": "Ordered by", "precision": "Mean precision",
         "units": "Bikes reached"}),
         width="stretch", hide_index=True, column_config={
             "Ordered by": st.column_config.TextColumn(width="medium"),
-            "Mean precision": st.column_config.NumberColumn(format="%.3f"),
+            "Mean precision": st.column_config.NumberColumn(format="%.1f%%"),
             "Bikes reached": st.column_config.NumberColumn(
                 format="%.1f", help=f"Disabled bikes at the top {K} stations, "
                                     "averaged over the checks.")})
     st.caption("Ordering by unaccounted docks reaches the most disabled bikes. It "
-               "was chosen on 1–2 Oct and confirmed on 3–4 Oct.")
+               "was chosen on 1–2 Oct and confirmed on 3–4 Oct. Each ordering is "
+               "its own backtest run, so its precision differs a little from the "
+               "table above.")
 with right:
     st.subheader("Weight on the dock gap")
     mean = sweep.groupby("weight_gap")[["precision", "random"]].mean().reset_index()
@@ -126,7 +132,8 @@ with right:
     fig.update_layout(height=300, xaxis_title="Weight on the dock gap (0 = staleness only)",
                       yaxis=dict(title="Mean precision", tickformat=".0%",
                                  range=[0, 1.02]),
-                      legend=dict(orientation="h", y=-0.3))
+                      margin=dict(r=90))
+    ui.label_line_ends(fig, gap=0.08)
     ui.chart(fig)
     st.caption("Precision rises steadily toward the gap alone, with no peak in "
                "the middle: the two signals do not find different bikes.")
@@ -163,6 +170,9 @@ if "paris" not in ui.snapshot_cities():
     st.info("No Paris snapshots on disk.")
 else:
     ranked = paris_ranking(ui.snapshot_mtime("paris"))
+    st.markdown(ui.freshness_badge_html(*ui.freshness(ui.latest_poll("paris")))
+                + ' <span class="vhead-scope">Paris ranking used for the sheet</span>',
+                unsafe_allow_html=True)
     pack = st.columns(3)
     n_top = pack[0].number_input("Ranked stations", 3, 30, 10, key="walk_top")
     n_control = pack[1].number_input("Random stations", 3, 30, 10, key="walk_control")

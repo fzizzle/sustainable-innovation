@@ -177,6 +177,49 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+# Machado, Oliveira and Fernandes (2009), severity 1.0, applied to linear RGB.
+COLOUR_BLINDNESS = {
+    "deuteranopia": ((0.367322, 0.860646, -0.227968),
+                     (0.280085, 0.672501, 0.047413),
+                     (-0.011820, 0.042940, 0.968881)),
+    "protanopia": ((0.152286, 1.052583, -0.204868),
+                   (0.114503, 0.786281, 0.099216),
+                   (-0.003882, -0.048116, 1.051998)),
+}
+
+
+def _linear(channel):
+    channel /= 255
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+
+def _lab(linear_rgb):
+    """CIE L*a*b* (D65) of a linear-RGB triple."""
+    r, g, b = (min(max(c, 0.0), 1.0) for c in linear_rgb)
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+    f = lambda t: t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    return 116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))
+
+
+def seen_as(colour, deficiency=None):
+    """L*a*b* of a "#RRGGBB" colour, as a viewer with this colour-vision
+    deficiency would see it (None: normal vision)."""
+    linear = [_linear(c) for c in rgb(colour)]
+    if deficiency:
+        matrix = COLOUR_BLINDNESS[deficiency]
+        linear = [sum(m * c for m, c in zip(row, linear)) for row in matrix]
+    return _lab(linear)
+
+
+def colour_difference(a, b, deficiency=None):
+    """CIE76 ΔE between two colours, optionally under simulated colour
+    blindness. About 2 is just noticeable; above 15 is easy to tell apart."""
+    return sum((p - q) ** 2 for p, q in zip(seen_as(a, deficiency),
+                                            seen_as(b, deficiency))) ** 0.5
+
+
 def heat_stops(theme):
     """The heat ramp, low to high: calm -> caution -> fault."""
     return (theme.calm, theme.caution, theme.fault)
@@ -316,13 +359,14 @@ h1.vhead-title { font-size:var(--title-size); line-height:1.15; margin:0; paddin
 .vstrip i.m { background:var(--ok); }
 .vstrip i.e { background:var(--note); }
 .vstrip i.f { box-shadow:inset 0 0 0 1px var(--line); }
-.vstrip i.u { background:var(--fault); }
+.vstrip i.u { background:repeating-linear-gradient(135deg, var(--fault) 0 3px, color-mix(in srgb, var(--fault) 35%, var(--surface)) 3px 5px); }
 .vround { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
 .vround li { display:grid; grid-template-columns:2rem 1fr auto; gap:.1rem .6rem;
   padding:.55rem 0 .6rem; border-bottom:1px solid var(--line); align-items:baseline; }
 .vround .n { color:var(--muted); font-size:.85rem; }
 .vround .name { font-weight:600; font-size:.95rem; }
 .vround .gap { font-weight:600; font-size:1.1rem; color:var(--fault); text-align:right; }
+.vround .name small.leg { display:block; font-weight:400; font-size:.75rem; color:var(--muted); }
 .vround .gap small { display:block; font-weight:400; font-size:.75rem; color:var(--muted); }
 .vround .strip { grid-column:2 / 4; }
 .vkeyrow { display:flex; flex-wrap:wrap; gap:.2rem 1.1rem; font-size:.8rem; color:var(--muted);
@@ -330,7 +374,37 @@ h1.vhead-title { font-size:var(--title-size); line-height:1.15; margin:0; paddin
 .vkeyrow i { display:inline-block; width:9px; height:12px; border-radius:1px; margin-right:.35rem;
   vertical-align:-1px; }
 .vkeyrow i.m { background:var(--ok); } .vkeyrow i.e { background:var(--note); }
-.vkeyrow i.f { box-shadow:inset 0 0 0 1px var(--line); } .vkeyrow i.u { background:var(--fault); }
+.vkeyrow i.f { box-shadow:inset 0 0 0 1px var(--line); } .vkeyrow i.u { background:repeating-linear-gradient(135deg, var(--fault) 0 3px, color-mix(in srgb, var(--fault) 35%, var(--surface)) 3px 5px); }
+
+/* The round's rows open their station: an invisible button covers each row. */
+[class*="st-key-round_row_"] { position:relative; gap:0; }
+.st-key-round_list { gap:0; border-top:1px solid var(--line); }
+[class*="st-key-round_row_"] .vround { border-top:none; }
+[class*="st-key-round_row_"] .stElementContainer:has(.stButton) {
+  position:absolute; inset:0; width:auto; height:auto; z-index:1; }
+[class*="st-key-round_row_"] .stButton, [class*="st-key-round_row_"] .stButton button {
+  width:100%; height:100%; }
+[class*="st-key-round_row_"] .stButton button { opacity:0; cursor:pointer; }
+[class*="st-key-round_row_"]:hover .vround li { background:var(--raised); }
+[class*="st-key-round_row_"]:has(button:focus-visible) { outline:2px solid var(--note); outline-offset:1px; }
+.vround li.sel { background:var(--raised); box-shadow:inset 3px 0 0 var(--text); }
+.vround li { padding-left:.25rem; padding-right:.25rem; }
+
+/* How old the data is, beside the page title. */
+.vfresh { display:inline-flex; align-items:center; gap:.4rem; font-size:.82rem; font-weight:600;
+  padding:.12rem .55rem; border-radius:var(--radius); border:1px solid var(--line);
+  background:var(--surface); color:var(--text); white-space:nowrap; }
+.vfresh::before { content:""; width:.55rem; height:.55rem; border-radius:50%; background:var(--muted); }
+.vfresh-live::before { background:var(--ok); }
+.vfresh-delayed::before { background:var(--caution); }
+.vfresh-stale { border-color:var(--fault); }
+.vfresh-stale::before { background:var(--fault); border-radius:1px; }
+.vhead-right { display:flex; flex-wrap:wrap; align-items:baseline; gap:.3rem .9rem; }
+
+/* Phones: on the detector, the round comes before the map. */
+@media (max-width: 640px) {
+  .st-key-det_layout [data-testid="stHorizontalBlock"] { flex-direction:column-reverse; }
+}
 
 /* Heat-ramp legend. */
 .vlegend { margin:.35rem 0 .9rem; }
@@ -366,10 +440,10 @@ h1.vhead-title { font-size:var(--title-size); line-height:1.15; margin:0; paddin
 .vdock { width:9px; height:14px; border-radius:1px; }
 .vdock-key { display:flex; flex-wrap:wrap; gap:.2rem .9rem; margin-top:.45rem; font-size:.78rem;
   color:var(--muted); }
-.vkey { display:inline-block; width:8px; height:8px; border-radius:1px; margin-right:.35rem; }
+.vkey { display:inline-block; width:8px; height:12px; vertical-align:-1px; border-radius:1px; margin-right:.35rem; }
 .vdock-bike { background:var(--ok); }
-.vdock-gap { background:var(--caution); }
-.vdock-flag { background:var(--fault); }
+.vdock-gap { background:repeating-linear-gradient(135deg, var(--caution) 0 3px, color-mix(in srgb, var(--caution) 35%, var(--surface)) 3px 5px); }
+.vdock-flag { background:repeating-linear-gradient(135deg, var(--fault) 0 3px, color-mix(in srgb, var(--fault) 35%, var(--surface)) 3px 5px); }
 .vdock-free { box-shadow:inset 0 0 0 1px var(--line); }
 .vmeter { position:relative; display:flex; height:10px; border-radius:var(--radius);
   background:var(--raised); }
@@ -385,8 +459,10 @@ span.vmeter-silence { color:var(--note); }
 /* Rules, links, captions, selection. */
 hr, [data-testid="stDivider"] hr { border-color: var(--line); }
 [data-testid="stMarkdownContainer"] a { color:var(--note); text-underline-offset:3px; }
+/* Streamlit fades captions to 60%, which takes muted text below WCAG AA; the
+   muted token is already the lightest legible grey. */
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
-  color:var(--muted) !important; font-size:.84rem; }
+  color:var(--muted) !important; font-size:.84rem; opacity:1 !important; }
 ::selection { background: color-mix(in srgb, var(--note) 25%, transparent); }
 
 /* Inputs, expanders, tables and maps: one family of surfaces. */

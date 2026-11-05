@@ -336,3 +336,26 @@ def test_out_of_service_stations_go_after_every_renting_one():
                                   weight_gap=1.0)
     assert ranked["station_id"].tolist() == ["open", "closed"]
     assert "not_renting" in ranked.iloc[1]["flags"]
+
+
+def _certain(**columns):
+    base = {"flags": ["", "", "", "not_renting"], "broken_estimate": [5, 4, 6, 9],
+            "likelihood": [0.83, 0.67, 1.0, 1.0], "persistence": [3, 9, 2, 9]}
+    base.update(columns)
+    return pd.DataFrame(base)
+
+
+def test_the_plain_rule_flags_enough_unaccounted_docks_held_long_enough():
+    """At least 5 docks for at least 3 polls, and renting."""
+    flagged = detect.flagged(_certain(), min_persist=3, min_docks=5)
+    assert flagged.tolist() == [True, False, False, False]
+
+
+def test_the_analyst_rule_flags_on_suspicion_instead():
+    flagged = detect.flagged(_certain(), min_persist=2, confidence=0.6)
+    assert flagged.tolist() == [True, True, True, False]
+
+
+def test_a_flag_rule_needs_docks_or_a_suspicion_line():
+    with pytest.raises(ValueError):
+        detect.flagged(_certain(), min_persist=3)

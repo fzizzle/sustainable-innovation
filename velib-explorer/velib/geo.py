@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 BOUNDARY_FILE = Path(__file__).with_name("arrondissements.json")
 OUTSIDE = 0          # not in any arrondissement: a suburb, or no coordinates
@@ -60,3 +61,34 @@ def label(number):
     if number == OUTSIDE:
         return "Outside Paris"
     return "1er" if number == 1 else f"{number}e"
+
+
+EARTH_RADIUS_M = 6_371_000
+
+
+def metres(lat1, lon1, lat2, lon2):
+    """Great-circle distance in metres (haversine). Works on scalars or arrays."""
+    lat1, lon1, lat2, lon2 = (np.radians(np.asarray(v, dtype=float))
+                              for v in (lat1, lon1, lat2, lon2))
+    a = (np.sin((lat2 - lat1) / 2) ** 2
+         + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2)
+    return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
+
+
+def walking_order(stops):
+    """The stops reordered as a walk: start at the first row, then always go to
+    the nearest stop not yet visited. Not the shortest route, but close enough
+    for a round of a dozen stations. Adds leg_m, the straight-line metres from
+    the previous stop (0 for the first)."""
+    if stops.empty:
+        return stops.assign(leg_m=pd.Series(dtype=float))
+    lat, lon = stops["lat"].to_numpy(float), stops["lon"].to_numpy(float)
+    left = list(range(1, len(stops)))
+    order, legs = [0], [0.0]
+    while left:
+        here = order[-1]
+        far = metres(lat[here], lon[here], lat[left], lon[left])
+        pick = int(np.argmin(far))
+        order.append(left.pop(pick))
+        legs.append(float(far[pick]))
+    return stops.iloc[order].assign(leg_m=np.round(legs).astype(int))

@@ -102,7 +102,25 @@ else:
             f"{first['full']:.1f}% of the time in "
             f"{years(first['start'], first['end'])}.")
 
-ui.page_header("Historical analysis", scope=scope, lede=lede)
+badge = (ui.source_badge("live", periods["live"]["timeline"])
+         if "live" in periods else None)
+ui.page_header("Historical analysis", scope=scope, lede=lede, badge=badge)
+
+
+def length_words(p):
+    days = (p["end"] - p["start"]).total_seconds() / 86400
+    return f"{days:.0f} days" if days >= 1.5 else f"{days * 24:.0f} hours"
+
+
+if len(periods) >= 2:
+    notes = []
+    if "archive2021" in periods:
+        notes.append(f"{years(periods['archive2021']['start'], periods['archive2021']['end'])}"
+                     " was lockdown and curfew")
+    notes += [f"{p['label'].split(',')[0].lower()} covers {length_words(p)}"
+              for s, p in periods.items() if s != "archive2021"]
+    st.caption(":material/warning: " + "; ".join(notes)
+               + ". Read the shape of the curves, not their level.")
 
 # --------------------------------------------------------------------------- #
 st.subheader("Summary")
@@ -126,6 +144,8 @@ hourly = pd.concat(
     weighted(p["timeline"].assign(hour=p["timeline"]["ts"].dt.hour), "hour")
     .assign(Period=p["label"]) for p in periods.values())
 columns = st.columns(2)
+# One scale for both, so a taller curve is a larger share in either chart.
+ceiling = 1.08 * float(hourly[list(RATES)].max().max())
 for column, (rate, name) in zip(columns, RATES.items()):
     fig = px.line(hourly, x="hour", y=rate, color="Period", markers=True,
                   category_orders={"Period": order},
@@ -134,9 +154,10 @@ for column, (rate, name) in zip(columns, RATES.items()):
     fig.update_layout(title=name, height=360, hovermode="x unified",
                       legend=dict(orientation="h", y=-0.25, title=None))
     fig.update_xaxes(dtick=3, range=[-0.5, 23.5])
-    fig.update_yaxes(rangemode="tozero")
+    fig.update_yaxes(range=[0, ceiling])
     with column:
         ui.chart(fig)
+st.caption("Both charts share one vertical scale.")
 
 # --------------------------------------------------------------------------- #
 st.subheader("Weekday vs weekend")

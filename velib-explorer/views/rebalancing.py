@@ -49,7 +49,7 @@ def hour_label(hour):
 
 
 def minutes_label(value):
-    return "" if value != value else f"{value:.0f} min"
+    return "" if value != value else ui.span(value)
 
 
 def date_span(first, last):
@@ -69,6 +69,7 @@ ui.page_header(
     "Rebalancing",
     scope=f"Paris central area, {data['n_stations']} stations, "
           f"{date_span(config.local(data['first']), config.local(data['last']))} (Paris time)",
+    badge=ui.freshness(data["last"]),
     lede=(f"Renting stations were empty {summary['empty_pct']:.1f}% of the time "
           f"and full {summary['full_pct']:.1f}%; the worst hour is "
           f"{hour_label(summary['worst_hour'])}, when "
@@ -83,6 +84,13 @@ for column, name in (("empty_pct", "Empty"), ("full_pct", "Full")):
         x=hourly.index, y=hourly[column], name=name, mode="lines+markers",
         line=dict(color=colours[column]), marker=dict(color=colours[column]),
         hovertemplate=f"{name}: %{{y:.1f}}%<extra>%{{x:02d}}:00</extra>"))
+worst = summary["worst_hour"]
+if worst is not None and worst == worst:
+    fig.add_vline(x=int(worst), line=dict(color=active.muted, width=1, dash="dot"),
+                  annotation=dict(text=f"worst hour, {hour_label(worst)}",
+                                  font=dict(color=active.muted, size=12),
+                                  xanchor="left", yanchor="top"),
+                  annotation_position="top right")
 fig.update_layout(
     height=340, margin=dict(t=20, r=18, b=46, l=58),
     legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0),
@@ -103,10 +111,10 @@ table = data["stations"].assign(
     empty_hour=lambda f: f["empty_hour"].map(hour_label),
     full_hour=lambda f: f["full_hour"].map(hour_label),
     capacity=lambda f: f["capacity"].round().astype("Int64"),
-    empty_spell=lambda f: f["empty_spell"].map(minutes_label),
-    full_spell=lambda f: f["full_spell"].map(minutes_label),
+    longest_empty=lambda f: f["longest_empty"].map(minutes_label),
+    longest_full=lambda f: f["longest_full"].map(minutes_label),
 )[["station_name", "arrondissement", "capacity", "either_pct", "empty_pct",
-   "full_pct", "empty_hour", "full_hour", "empty_spell", "full_spell"]]
+   "full_pct", "empty_hour", "full_hour", "longest_empty", "longest_full"]]
 ceiling = float(table["either_pct"].max())
 st.dataframe(
     table, hide_index=True, width="stretch", height=480,
@@ -114,7 +122,9 @@ st.dataframe(
         "station_name": st.column_config.TextColumn("Station", width="medium"),
         "arrondissement": st.column_config.TextColumn("Area", width="small"),
         "capacity": st.column_config.NumberColumn("Docks", width="small"),
-        "either_pct": ui.bar_column("Empty or full", ceiling, width="small"),
+        "either_pct": ui.bar_column(
+            "Either", ceiling, width="small",
+            help="Share of renting time the station was empty or full."),
         "empty_pct": ui.bar_column("Empty", ceiling, color=colours["empty_pct"],
                                   width="small"),
         "full_pct": ui.bar_column("Full", ceiling, color=colours["full_pct"],
@@ -123,10 +133,10 @@ st.dataframe(
             "Empty most at", help="Hour of day (Paris time) with the most empty minutes."),
         "full_hour": st.column_config.TextColumn(
             "Full most at", help="Hour of day (Paris time) with the most full minutes."),
-        "empty_spell": st.column_config.TextColumn(
-            "Empty spell", help="Average length of an unbroken empty spell."),
-        "full_spell": st.column_config.TextColumn(
-            "Full spell", help="Average length of an unbroken full spell."),
+        "longest_empty": st.column_config.TextColumn(
+            "Longest empty", help="The longest unbroken spell with no bike."),
+        "longest_full": st.column_config.TextColumn(
+            "Longest full", help="The longest unbroken spell with no free dock."),
     })
 
 # ------------------------------------------------------------------------- #

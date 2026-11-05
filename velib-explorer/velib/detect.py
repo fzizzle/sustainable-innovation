@@ -305,3 +305,19 @@ def certainty_frame(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     pers = gap_persistence(snapshots)
     ranked["persistence"] = ranked["station_id"].map(pers).fillna(0).astype(int)
     return ranked[list(CERTAINTY_COLUMNS)]
+
+
+def flagged(frame, min_persist, min_docks=None, confidence=None):
+    """Which certainty_frame rows the detector flags: renting, the gap held for
+    at least `min_persist` polls, and either at least `min_docks` unaccounted
+    docks (the rule the page states in plain words) or, for analysts, a
+    suspicion of at least `confidence`."""
+    if (min_docks is None) == (confidence is None):
+        raise ValueError("give exactly one of min_docks or confidence")
+    renting = ~frame["flags"].fillna("").str.contains("not_renting")
+    held = frame["persistence"] >= min_persist
+    if min_docks is not None:
+        enough = frame["broken_estimate"] >= min_docks
+    else:
+        enough = frame["likelihood"] >= confidence - 1e-9
+    return renting & held & enough

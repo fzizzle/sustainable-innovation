@@ -116,6 +116,7 @@ def test_config_toml_paints_the_default_theme_first():
     native = themes.native(themes.THEMES[themes.DEFAULT])
     assert {f"theme.{key}": value for key, value in settings["theme"].items()} == native
     assert settings["server"]["enableStaticServing"] is True
+    assert settings["client"]["toolbarMode"] == "viewer"     # no Deploy button
 
 
 def test_the_hosted_copy_of_the_config_matches_the_local_one():
@@ -126,3 +127,40 @@ def test_the_hosted_copy_of_the_config_matches_the_local_one():
     local = (config.APP_ROOT / ".streamlit" / "config.toml").read_text()
     hosted = (config.PROJECT_ROOT / ".streamlit" / "config.toml").read_text()
     assert hosted == local
+
+
+def test_colour_difference_is_zero_for_one_colour_and_large_for_black_and_white():
+    assert themes.colour_difference("#3C8D4E", "#3C8D4E") == pytest.approx(0)
+    assert themes.colour_difference("#000000", "#FFFFFF") == pytest.approx(100, abs=0.5)
+
+
+def test_red_and_green_collapse_under_simulated_deuteranopia():
+    """The simulation does what it should: pure red and green look far closer
+    to a deuteranope than to everyone else."""
+    normal = themes.colour_difference("#FF0000", "#00FF00")
+    assert themes.colour_difference("#FF0000", "#00FF00", "deuteranopia") < normal / 2
+
+
+@pytest.mark.parametrize("deficiency", list(themes.COLOUR_BLINDNESS))
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_a_bike_and_an_unaccounted_dock_stay_apart_for_colour_blind_viewers(theme, deficiency):
+    """The dock strip, the map and the day chart set ok (a bike) beside fault
+    (an unaccounted dock). Hue alone may not carry it, so the strip also hatches
+    the fault cells; this keeps the colours themselves from collapsing."""
+    assert themes.colour_difference(theme.ok, theme.fault, deficiency) >= 15
+
+
+def test_unaccounted_docks_carry_a_cue_that_is_not_colour():
+    """A hatch, so the fault cells read without telling red from green."""
+    css = themes.STYLESHEET
+    for selector in (".vstrip i.u", ".vkeyrow i.u", ".vdock-flag", ".vdock-gap"):
+        rule = css[css.index(selector + " {"):]
+        assert "repeating-linear-gradient" in rule[:rule.index("}")], selector
+
+
+def test_captions_are_not_faded_below_the_muted_token():
+    """Streamlit draws captions at 60% opacity, which took muted text below
+    4.5:1. The stylesheet puts them back at full strength."""
+    css = themes.STYLESHEET
+    rule = css[css.index('[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {'):]
+    assert "opacity:1 !important" in rule[:rule.index("}")]
