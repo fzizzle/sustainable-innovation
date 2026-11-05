@@ -65,8 +65,7 @@ Freeze the detector as it is now: `weight_gap = 1`, absolute-gap order, `confide
 
 Paris cannot be validated from the feed, and on Lyon the gap partly rebuilds its own label: the identity holds for 63% of stations (build log). The only independent evidence is to go and look.
 
-- On the Detector validation page, download the field sheet and its key (`velib.fieldwork.build_walk`). The sheet mixes top-ranked stations with random controls and carries no scores, so the walker cannot tell them apart. Walk it on one morning, then open the key and log the hit rate in each group.
-- The sheet has no scoring step yet. Add a small `fieldwork.score_walk(sheet, key)` that joins the two and reports each group's hit rate, with a test.
+- On the Detector validation page, download the field sheet and its key (`velib.fieldwork.build_walk`). The sheet mixes top-ranked stations with random controls and carries no scores, so the walker cannot tell them apart. Walk it on one morning, then score it with `fieldwork.score_walk(results, key)` and log the hit rate in each group.
 - Even 20 + 20 stations would give the project its first non-circular result.
 
 ## B. Detector
