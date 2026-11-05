@@ -3,6 +3,10 @@
 [server]
 enableStaticServing = true
 
+# The app is for reading, not for editing: no "Deploy" button or developer menu.
+[client]
+toolbarMode = "viewer"
+
 # The first paint: the default theme's values (velib.themes, "zinc"). A test
 # keeps the two in step.
 [theme]

@@ -118,7 +118,7 @@ def _peak_hour(flagged, column):
 def station_table(flagged):
     """One row per station, most time empty or full first: share of renting time
     empty, full and either; the hour (Paris time) each most often happens; the mean
-    length in minutes of an empty and a full spell; and the arrondissement."""
+    and the longest length in minutes of an empty and a full spell; and the arrondissement."""
     shares = _shares(flagged, ["station_id"])
     places = flagged.groupby("station_id").agg(
         station_name=("station_name", "last"), lat=("lat", "first"),
@@ -133,13 +133,17 @@ def station_table(flagged):
     mean = mean.reindex(columns=[EMPTY, FULL])
     table["empty_spell"] = mean[EMPTY].reindex(table.index).astype(float)
     table["full_spell"] = mean[FULL].reindex(table.index).astype(float)
+    longest = runs.groupby(["station_id", "state"])["minutes"].max().unstack()
+    longest = longest.reindex(columns=[EMPTY, FULL])
+    table["longest_empty"] = longest[EMPTY].reindex(table.index).astype(float)
+    table["longest_full"] = longest[FULL].reindex(table.index).astype(float)
 
     table["arrondissement"] = [
         geo.label(n) for n in geo.arrondissement_of(table["lat"], table["lon"])]
     table = table.sort_values(["either_pct", "empty_pct"], ascending=False)
     columns = ["station_name", "arrondissement", "capacity", "minutes",
                "empty_pct", "full_pct", "either_pct", "empty_hour", "full_hour",
-               "empty_spell", "full_spell"]
+               "empty_spell", "full_spell", "longest_empty", "longest_full"]
     return table[columns].reset_index()
 
 

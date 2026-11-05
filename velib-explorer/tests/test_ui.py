@@ -75,51 +75,43 @@ def test_load_focus_data_clips_to_the_box(tmp_path, monkeypatch):
     assert set(snaps["station_id"]) == {"inside"}
 
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 NOW = datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def _status(running, age_seconds=None, polls=90):
-    last = None if age_seconds is None else NOW - timedelta(seconds=age_seconds)
-    return {"running": running, "pid": 1 if running else None, "last_poll": last,
-            "since": date(2026, 10, 1) if last else None,
-            "latest_day": date(2026, 10, 1) if last else None,
-            "polls_latest_day": polls if last else 0}
+def _fresh(seconds):
+    return ui.freshness(pd.Timestamp(NOW - timedelta(seconds=seconds)), NOW)
 
 
-def test_a_running_collector_reports_how_fresh_the_last_poll_is():
-    state, headline, detail = ui.describe_collection(_status(True, 40), NOW)
-    assert state == "on"
-    assert "40 s ago" in headline
-    assert "90 polls" in detail
+def test_data_polled_a_moment_ago_is_live():
+    assert _fresh(40) == ("live", "Live · 40 s ago")
 
 
-def test_a_running_collector_that_stopped_writing_is_flagged_as_stalled():
-    """Alive but silent (the feed is down, the disk is full): say so rather
-    than show a reassuring 'collecting'."""
-    state, headline, _ = ui.describe_collection(_status(True, 12 * 60), NOW)
-    assert state == "stalled"
-    assert "12 min" in headline
+def test_data_a_few_minutes_late_is_delayed():
+    assert _fresh(12 * 60) == ("delayed", "Delayed · last poll 12 min ago")
 
 
-def test_a_stopped_collector_says_when_it_last_polled():
-    state, headline, _ = ui.describe_collection(_status(False, 3 * 3600), NOW)
-    assert state == "off"
-    assert "3 h ago" in headline
+def test_old_data_says_it_is_not_live_and_how_old_it_is():
+    """The review's case: a poll of 4 Oct read on 5 Nov."""
+    state, text = ui.freshness(pd.Timestamp("2026-10-04 19:10", tz="UTC"),
+                               pd.Timestamp("2026-11-05 10:00", tz="UTC"))
+    assert state == "stale"
+    assert text == "Not live · last poll 32 days ago"
 
 
-def test_a_stopped_collector_with_no_data_says_so():
-    state, headline, detail = ui.describe_collection(_status(False), NOW)
-    assert state == "off"
-    assert "nothing collected" in headline.lower()
-    assert detail == ""
+def test_no_data_is_not_live():
+    assert ui.freshness(None, NOW) == ("stale", "Not live · nothing collected")
 
 
-def test_a_just_started_collector_is_waiting_for_its_first_poll():
-    state, headline, _ = ui.describe_collection(_status(True), NOW)
-    assert state == "on"
-    assert "first poll" in headline
+def test_the_badge_is_escaped_and_carries_its_state():
+    html = ui.freshness_badge_html("stale", "Not live <now>")
+    assert 'class="vfresh vfresh-stale"' in html and "&lt;now&gt;" in html
+
+
+def test_the_page_header_can_carry_the_badge():
+    html = ui.page_header_html("Rebalancing", scope="Paris", badge=("live", "Live · 5 s ago"))
+    assert "vfresh-live" in html and "Paris" in html and "Rebalancing" in html
 
 
 def _ramp():
@@ -351,7 +343,7 @@ def test_station_day_chart_gives_each_state_its_own_band_of_the_colour_scale():
     r, g, b = themes.rgb(papier.ok)
     assert bands[1] == f"rgba({r},{g},{b},0.85)"             # mechanical
     r, g, b = themes.rgb(papier.caution)
-    assert bands[3] == f"rgba({r},{g},{b},0.9)"              # unaccounted
+    assert bands[3] == f"rgba({r},{g},{b},0.4)"              # unaccounted, pale
     assert bands[0] == "rgba(0,0,0,0)"                       # no dock: clear
 
 
@@ -444,7 +436,7 @@ def test_a_flagged_station_is_explained_by_the_rule_that_flagged_it():
     assert "33 min" in checks["Silence"][0] and "2.9 were expected" in checks["Silence"][0]
     assert "5.3" in checks["Silence"][0] and "staleness 0.95" in checks["Silence"][0]
     assert checks["Suspicion"] == (
-        "50% × 0.67 + 50% × 0.95 = 81%, at or above the 75% bar.", True)
+        "50% × 0.67 + 50% × 0.95 = 81%, at or above the 75% flag line.", True)
     assert checks["Persistence"] == (
         "The gap has held for 119 polls in a row; 3 are needed.", True)
     assert why["docks"] == "3 unaccounted for since 10:00 · 1 since 17:03"
@@ -457,7 +449,7 @@ def test_an_unflagged_station_is_told_which_condition_it_failed():
         weight_gap=0.5, confidence=0.75, min_persist=3)
     assert why["title"] == "Why it is not flagged"
     checks = {label: (text, met) for label, text, met in why["checks"]}
-    assert checks["Suspicion"][1] is False and "below the 75% bar" in checks["Suspicion"][0]
+    assert checks["Suspicion"][1] is False and "below the 75% flag line" in checks["Suspicion"][0]
     assert checks["Persistence"] == (
         "The gap has held for 1 poll in a row; 3 are needed.", False)
     assert why["docks"] is None
@@ -496,7 +488,7 @@ def test_an_unflagged_stations_unaccounted_docks_are_not_drawn_as_flagged():
     assert html.count('class="vdock vdock-gap"') == 4 and "vdock-flag" not in html
     assert "unaccounted 4" in html
     assert html.count("vwhy-unmet") == 2             # below the bar, and too brief
-    assert "✗ below the 75% bar" in html and "✗ held 1 poll · needs 3" in html
+    assert "✗ below the 75% flag line" in html and "✗ held 1 min · needs 3 min" in html
 
 
 def test_the_gauge_shows_what_each_signal_adds_and_where_the_bar_is():
@@ -505,10 +497,12 @@ def test_the_gauge_shows_what_each_signal_adds_and_where_the_bar_is():
     assert 'class="vmeter-gap" style="width:33.5%"' in html
     assert 'class="vmeter-silence" style="width:47.5%"' in html
     assert '<b style="left:75.0%"></b>' in html
-    assert ">81%<small> · bar 75%</small>" in html
-    assert "docks 34%" in html and "silence 48%" in html
+    assert ">81%<small> · flag line 75%</small>" in html
+    assert "from the docks 34%" in html and "from the silence 48%" in html
     assert html.count("vwhy-met") == 2               # clears the bar, and has held
-    assert "✓ clears the 75% bar" in html and "✓ held 119 polls · needs 3" in html
+    assert "✓ clears the 75% flag line" in html
+    assert "✓ unaccounted since 10:00 · needs 3 min" in html
+    assert "polls" not in html
     assert "2.9 expected at 5.3/hr · staleness 0.95" in html
 
 
@@ -572,7 +566,8 @@ def test_the_evidence_cards_carry_figures_not_sentences():
     """The panel was drowning in prose. No card note may run past a short line."""
     import re
     html = ui.flag_reasons_html(_why(), "#F0685C")
-    notes = re.findall(r"<p>(.*?)</p>", html)
+    notes = [line for note in re.findall(r"<p>(.*?)</p>", html)
+             for line in note.split("<br>")]
     assert notes and all(len(re.sub(r"<[^>]+>", "", note)) <= 60 for note in notes)
 
 
@@ -712,3 +707,91 @@ def test_the_silence_card_says_how_long_a_bike_may_have_sat():
     assert "longest a bike may have sat: 2 d 18 h+" in ui.flag_reasons_html(
         open_ended, "#F0685C")
     assert "may have sat" not in ui.flag_reasons_html(_why(), "#F0685C")
+
+
+def _plain(**over):
+    """The rule as the page states it: at least 5 unaccounted docks for 3 min."""
+    first = pd.Timestamp("2026-10-02T00:00+02:00")
+    flagged_since = {7: first, 8: first, 9: first, 10: first, 11: first}
+    over = {"broken_estimate": 5, "gap": 5, "bikes": 11, **over}
+    row = _why_row(**over)
+    return ui.flag_reasons(row, weight_gap=1.0, confidence=None, min_persist=3,
+                           flagged_since=flagged_since if row["is_flagged"] else None,
+                           first_poll=first,
+                           now=pd.Timestamp("2026-10-04T21:10+02:00"), min_docks=5)
+
+
+def test_the_plain_rule_is_explained_without_the_suspicion_score():
+    why = _plain()
+    labels = [label for label, _, _ in why["checks"]]
+    assert "Suspicion" not in labels
+    checks = {label: (text, met) for label, text, met in why["checks"]}
+    assert checks["Unaccounted docks"][1] is True
+    assert "at least 5 are needed" in checks["Unaccounted docks"][0]
+
+
+def test_the_plain_rules_card_says_since_when_not_how_many_polls():
+    """The review's case: unaccounted since before the first poll, days ago."""
+    html = ui.flag_reasons_html(_plain(), "#C7372F")
+    assert "Unaccounted for" in html
+    assert "since at least 02 Oct" in html and "needs 3 min" in html
+    assert "✓ 5 unaccounted · needs 5" in html
+    assert "polls" not in html and "Suspicion" not in html and "bar" not in html
+
+
+def test_the_plain_rules_card_says_which_condition_failed():
+    html = ui.flag_reasons_html(
+        _plain(is_flagged=False, broken_estimate=3, gap=3, persistence=1), "#56656C")
+    assert "✗ 3 unaccounted · needs 5" in html
+    assert "✗ held 1 min · needs 3 min" in html
+
+
+def _round_rows():
+    return pd.DataFrame({
+        "station_id": ["a", "b"], "station_name": ["Choiseul <4 Sept>", "Bourse"],
+        "mechanical": [3, 10], "ebike": [1, 0], "docks_free": [2, 4],
+        "gap": [6, 5], "capacity": [12, 19], "leg_m": [0, 430]})
+
+
+def test_the_round_marks_the_selected_station():
+    html = ui.round_list_html(_round_rows(), selected_id="b")
+    assert html.count('class="sel"') == 1
+    assert html.index('class="sel"') > html.index("Choiseul")
+    assert "Choiseul &lt;4 Sept&gt;" in html
+
+
+def test_a_round_stop_in_walking_order_says_how_far_the_last_stop_is():
+    row = next(_round_rows().itertuples())
+    assert "430 m from 1" in ui.round_row_html(2, row._replace(leg_m=430), leg_m=430)
+    assert "from" not in ui.round_row_html(1, row, leg_m=0)
+
+
+def test_the_round_sheet_lists_every_stop_with_a_box_to_tick():
+    html = ui.round_sheet_html(_round_rows(), "Round, 04 Oct 21:10", "9 stations")
+    assert html.startswith("<!doctype html>")
+    assert html.count("<tr><td>") == 2 and html.count("☐ fixed") == 2
+    assert "Choiseul &lt;4 Sept&gt;" in html and "430 m" in html
+
+
+def test_the_tooltip_leaves_out_the_suspicion_score_when_the_page_does():
+    html = ui.live_tooltip_html(_tip_row(pct=None))
+    assert "Flagged: 4 docks unaccounted" in html and "suspicion" not in html
+
+
+def test_end_labels_keep_apart_when_their_lines_end_close_together():
+    placed = ui.spread_labels([0.90, 0.91, 0.30], gap=0.05)
+    assert placed[2] == pytest.approx(0.30)
+    assert abs(placed[0] - placed[1]) >= 0.05 - 1e-9
+    assert placed[1] > placed[0]                       # order kept
+
+
+def test_a_chart_labelled_at_its_line_ends_has_no_legend():
+    import plotly.graph_objects as go
+    fig = go.Figure([go.Scatter(x=[1, 2], y=[0.2, 0.4], name="A", line=dict(color="#000000")),
+                     go.Scatter(x=[1, 2], y=[0.5, 0.41], name="B", line=dict(color="#111111"))])
+    ui.label_line_ends(fig, gap=0.05)
+    assert fig.layout.showlegend is False
+    texts = [a.text for a in fig.layout.annotations]
+    assert texts == ["A", "B"]
+    ys = [a.y for a in fig.layout.annotations]
+    assert abs(ys[0] - ys[1]) >= 0.05 - 1e-9

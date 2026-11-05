@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from velib import geo
 
@@ -43,3 +44,27 @@ def test_labels_read_the_french_way():
 
 def test_all_twenty_arrondissements_are_shipped():
     assert sorted(geo.boundaries()) == list(range(1, 21))
+
+
+def test_a_walking_order_starts_at_the_first_stop_and_goes_to_the_nearest_next():
+    """Four stops on a line, listed out of order: the walk starts at the first
+    listed and then takes the nearest unvisited stop each time."""
+    stops = pd.DataFrame({"name": ["B", "D", "A", "C"],
+                          "lat": [48.860, 48.880, 48.850, 48.870],
+                          "lon": [2.35, 2.35, 2.35, 2.35]})
+    walk = geo.walking_order(stops)
+    assert walk["name"].tolist() == ["B", "A", "C", "D"]
+    assert walk["leg_m"].iloc[0] == 0
+    assert walk["leg_m"].iloc[1] == pytest.approx(1112, rel=0.01)   # 0.01° of latitude
+
+
+def test_a_walking_order_of_nothing_or_one_stop_is_itself():
+    empty = pd.DataFrame({"lat": [], "lon": []})
+    assert geo.walking_order(empty).empty
+    one = pd.DataFrame({"lat": [48.86], "lon": [2.35]})
+    assert geo.walking_order(one)["leg_m"].tolist() == [0]
+
+
+def test_metres_between_two_points_is_the_great_circle_distance():
+    # Hôtel de Ville to the Panthéon, about 1.2 km
+    assert geo.metres(48.8566, 2.3522, 48.8462, 2.3461) == pytest.approx(1260, rel=0.03)

@@ -50,19 +50,25 @@ work, are in [`docs/validation-log.md`](docs/validation-log.md).
 ### 1. Broken bike detector
 
 The live dispatch board, and the page the app opens on. The map shows every
-station in central Paris. A flagged station is a red circle sized by its
-unaccounted docks. The **round** beside the map lists the flagged stations,
-biggest gap first, and draws each one as its row of docks:
-🟩 mechanical bike, 🟦 electric bike, ⬜ free dock, 🟥 unaccounted. The page refreshes every minute. A time slider
-replays any poll collected so far, and the URL keeps the view, so a shared link
-opens the same thing.
+station in central Paris. A flagged station is a red circle with a dark ring,
+sized by its unaccounted docks. The rule is stated in plain words in the
+sidebar: *flag a station with at least 5 unaccounted docks, held for 3
+minutes*. The **round** beside the map lists the flagged stations, biggest gap
+first or as a walking route, and draws each one as its row of docks:
+🟩 mechanical bike, 🟦 electric bike, ⬜ free dock, and a red hatch for
+unaccounted (the hatch makes it readable without telling red from green). The
+round downloads as a sheet to print or send. A badge beside the title says how
+old the data is, so a stale round is never mistaken for a live one. The page
+refreshes every minute. Switch off *Follow latest* to replay any poll collected
+so far. The URL keeps the view, so a shared link opens the same thing.
 
-Click a station and it explains itself: the rule's own arithmetic, laid out as
-three cards.
+Click a station, on the map or in the round, and it opens in place of the
+round, where it explains itself: the rule's own arithmetic, laid out as three
+cards.
 
-![Why a station is flagged: unaccounted docks, time since a rental, and the suspicion gauge](docs/images/station-why.png)
+![Why a station is flagged: its docks as they stand, time since a rental, and since when it has been unaccounted for](docs/images/station-why.png)
 
-Below the cards is the station's whole day, one row per dock. Each row is
+Below the map is the station's whole day, one row per dock. Each row is
 coloured by what its dock held at each poll. The bar at the end of a row shows
 how long that dock has sat untouched, and the rentals and returns seen every
 ten minutes run underneath.

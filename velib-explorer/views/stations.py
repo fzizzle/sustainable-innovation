@@ -60,7 +60,9 @@ ui.arrondissement_filter()
 
 stations = ui.load_agg("station", source)
 snapshots = ui.snapshot_count(source)
-span = date_span(ui.load_agg("timeline", source))
+timeline = ui.load_agg("timeline", source)
+span = date_span(timeline)
+badge = ui.source_badge(source, timeline)
 label = ui.SOURCE_LABELS[source]
 
 if stations.empty:
@@ -77,6 +79,7 @@ problems = int((shown["bad_pct"] > PROBLEM_SHARE).sum())
 ui.page_header(
     "Problem stations",
     scope=", ".join(filter(None, [label, span, f"{len(shown):,} stations"])),
+    badge=badge,
     lede=(f"{problems:,} of {len(shown):,} stations were empty or full more than "
           f"{PROBLEM_SHARE}% of the time." if len(shown) else None))
 
@@ -91,20 +94,27 @@ if shown.empty:
 st.subheader("Where they are")
 
 mapped = shown[shown["lat"].notna() & shown["lon"].notna()].copy()
-# Colour capped at the 95th percentile so one outlier cannot wash the map out.
-ceiling = max(float(mapped["bad_pct"].quantile(0.95)), 1e-6) if len(mapped) else 1.0
-mapped[["r", "g", "b"]] = ui.heat_columns((mapped["bad_pct"] / ceiling).clip(0, 1))
-mapped["radius"] = mapped["capacity"].fillna(20).astype(float) * 1.6 + 30
+# The ramp ends at the problem line the headline uses. Circles grow with the
+# time empty or full, and stations under the line are small and faded, so the
+# problems, not the big healthy stations, draw the eye.
+problem = mapped["bad_pct"] > PROBLEM_SHARE
+mapped[["r", "g", "b"]] = ui.heat_columns((mapped["bad_pct"] / PROBLEM_SHARE).clip(0, 1))
+mapped["a"] = 90
+mapped.loc[problem, "a"] = 225
+mapped["radius"] = 18 + 2.2 * mapped["bad_pct"].clip(upper=60)
+mapped.loc[~problem, "radius"] = 18
 mapped["value"] = mapped["bad_pct"].round(1)
+# Problems drawn last, on top.
+mapped = mapped.sort_values("bad_pct")
 if mapped.empty:
     st.info("These stations have no coordinates to map.")
 else:
     st.pydeck_chart(pdk.Deck(
         layers=[pdk.Layer(
             "ScatterplotLayer", data=mapped,
-            get_position="[lon, lat]", get_fill_color="[r, g, b, 210]",
+            get_position="[lon, lat]", get_fill_color="[r, g, b, a]",
             get_radius="radius", pickable=True, radius_min_pixels=3,
-            radius_max_pixels=40, stroked=True,
+            radius_max_pixels=30, stroked=True,
             get_line_color=ui.rgba(ui.theme().ground, 220),
             line_width_min_pixels=1)],
         initial_view_state=pdk.ViewState(
@@ -113,8 +123,10 @@ else:
         tooltip={"text": "{station_name}\nEmpty or full {value}% of the time"},
         map_style=None,
     ), height=500)
-    ui.heat_legend("0%", f"{ceiling:.0f}% or more", "share of time empty or full")
-    st.caption("Circle size is station capacity.")
+    ui.heat_legend("0%", f"{PROBLEM_SHARE}% or more: a problem station",
+                   "share of time empty or full")
+    st.caption(f"Circle size is the time empty or full. Stations under "
+               f"{PROBLEM_SHARE}% are drawn small and faded.")
 
 st.subheader("Worst stations")
 table = (shown[["station_name", "bad_pct", "empty_pct", "full_pct", "coverage"]]
