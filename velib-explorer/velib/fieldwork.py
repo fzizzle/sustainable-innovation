@@ -160,39 +160,57 @@ def score_walk(results, key):
                 f"match the key walk ({', '.join(sorted(key_walks))})."
             )
 
-    norm_key = key.copy()
-    norm_key["walk_id"] = norm_key["walk_id"].map(_norm_id)
-    norm_key["group"] = norm_key["group"].fillna("").astype(str).str.strip()
-    if norm_key["walk_id"].duplicated().any():
+    has_station_check = (
+        "station_code" in results.columns and "station_id" in key.columns
+    )
+    key_frame = pd.DataFrame({
+        "walk_id": key["walk_id"].map(_norm_id),
+        "_key_group": key["group"].fillna("").astype(str).str.strip(),
+    })
+    if has_station_check:
+        key_frame["_key_station_id"] = key["station_id"]
+    if key_frame["walk_id"].duplicated().any():
         raise ValueError("Key contains duplicate walk_id values.")
 
-    norm_results = results.copy()
-    norm_results["walk_id"] = norm_results["walk_id"].map(_norm_id)
+    res_cols = ["walk_id", "fault_found"] + (
+        ["station_code"] if has_station_check else []
+    )
+    narrow_results = results[res_cols].copy()
+    narrow_results["walk_id"] = narrow_results["walk_id"].map(_norm_id)
 
-    unknown = sorted(set(norm_results["walk_id"]) - set(norm_key["walk_id"]))
+    unknown = sorted(set(narrow_results["walk_id"]) - set(key_frame["walk_id"]))
     if unknown:
         labels = ", ".join(u or "<blank>" for u in unknown)
         raise ValueError(f"Field sheet has walk_id(s) not in the key: {labels}.")
 
-    key_cols = ["walk_id", "group"] + (
-        ["station_id"] if "station_id" in norm_key.columns else []
-    )
-    merged = norm_results.merge(norm_key[key_cols], on="walk_id", how="inner")
+    merged = narrow_results.merge(key_frame, on="walk_id", how="inner")
 
-    if "station_code" in merged.columns and "station_id" in merged.columns:
-        for row in merged[["walk_id", "station_code", "station_id"]].itertuples(index=False):
-            code = _norm_id(row.station_code)
-            expected = _norm_id(row.station_id)
-            if code and code != expected:
+    if has_station_check:
+        matched_walk_ids = set()
+        for walk_id, raw_code, raw_expected in zip(
+            merged["walk_id"], merged["station_code"], merged["_key_station_id"]
+        ):
+            code = _norm_id(raw_code)
+            expected = _norm_id(raw_expected)
+            if not code:
+                continue
+            if code != expected:
                 raise ValueError(
-                    f"Field sheet station {code!r} for {row.walk_id} does not "
+                    f"Field sheet station {code!r} for {walk_id} does not "
                     f"match the key ({expected!r})."
                 )
+            matched_walk_ids.add(walk_id)
+        missing_codes = sorted(set(merged["walk_id"]) - matched_walk_ids)
+        if missing_codes:
+            raise ValueError(
+                "Field sheet is missing station_code for walk_id(s): "
+                f"{', '.join(missing_codes)}."
+            )
 
     merged["_verdict"] = [_parse_verdict(v) for v in merged["fault_found"]]
     visited = merged[merged["_verdict"].notna()]
     per_station = visited.groupby("walk_id", sort=False).agg(
-        group=("group", "first"),
+        group=("_key_group", "first"),
         verdict=("_verdict", "max"),
     )
 

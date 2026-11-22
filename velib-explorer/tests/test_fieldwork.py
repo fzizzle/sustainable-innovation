@@ -265,3 +265,53 @@ def test_a_short_round_is_topped_up_and_marked():
         frame.drop(columns=["flagged"]), n_top=5, n_control=5, seed=1,
     )
     assert (~key_no_flag["flagged"]).all()
+
+
+def test_scoring_allows_blank_station_code_only_on_extra_bike_rows():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=2, n_control=1, seed=1)
+    sheet["fault_found"] = ["1", "0", "0"]
+
+    # An extra bike row for W01 with a blank station_code passes when W01's
+    # primary row carries the matching station_code.
+    extra = sheet.iloc[[0]].copy()
+    extra["station_code"] = ""
+    extra["fault_found"] = "0"
+    out = fieldwork.score_walk(pd.concat([sheet, extra], ignore_index=True), key)
+    assert out["n_top"] == 2
+    assert out["n_control"] == 1
+
+    # A sole row with a blank station_code is rejected.
+    one_blank = sheet.copy()
+    one_blank.loc[0, "station_code"] = ""
+    with pytest.raises(ValueError, match="station_code"):
+        fieldwork.score_walk(one_blank, key)
+
+    # An all-blank station_code column is rejected.
+    all_blank = sheet.copy()
+    all_blank["station_code"] = ""
+    with pytest.raises(ValueError, match="station_code"):
+        fieldwork.score_walk(all_blank, key)
+
+
+def test_scoring_ignores_colliding_station_id_and_group_columns_in_sheet():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=2, n_control=2, seed=1)
+    groups = dict(zip(key["walk_id"], key["group"]))
+    sheet["fault_found"] = ["1" if groups[w] == "top" else "0" for w in sheet["walk_id"]]
+
+    # An extra `station_id` column on the sheet must not shadow the key's
+    # station_id and skip the station_code check.
+    bad_station = sheet.copy()
+    bad_station["station_id"] = "S999"
+    bad_station.loc[0, "station_code"] = "WRONG_STATION"
+    with pytest.raises(ValueError, match="station"):
+        fieldwork.score_walk(bad_station, key)
+
+    # An extra `group` column on the sheet must not cause a KeyError or override
+    # the key's group assignments.
+    with_group = sheet.copy()
+    with_group["group"] = "control"
+    out = fieldwork.score_walk(with_group, key)
+    assert out["n_top"] == 2
+    assert out["n_control"] == 2
+    assert out["top_hit_rate"] == pytest.approx(1.0)
+    assert out["control_hit_rate"] == pytest.approx(0.0)
