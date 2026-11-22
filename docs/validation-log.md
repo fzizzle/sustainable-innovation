@@ -523,3 +523,99 @@ where the gap is usually a handful of docks, so at `weight_gap = 0.5` staleness
 dominates. The slider is a weight between two counts, not a 50/50 mix. The
 default, the gap alone, is unaffected: precision 0.911 and 0.920 on the two
 halves at 3-hourly cut-offs, as in the table above.
+
+## 2026-11-22: score the round as dispatched
+
+### Review findings addressed
+
+Tasks 1, 4 and 5 of the 2026-11-22 review-fixes plan corrected three gaps between
+what the detector page described and what the code and backtest measured:
+
+- **Task 1 (threshold persistence, dark stations and stable ties):**
+  `detect.gap_persistence` previously counted any trailing poll with `gap >= 1`
+  rather than holding the stated threshold (`min_docks = 5`), and bridged
+  collection breaks longer than 5 minutes. `detect.gap_runs` now requires
+  `gap >= min_docks` on every poll of the run and restarts after any break
+  longer than `config.MAX_POLL_MINUTES` (5 min). `detect.rank_stations` marks
+  stations with `bikes == 0`, `docks_free == 0` and `capacity > 0` as
+  `dark` and breaks score ties stably by ascending `station_id` rather than
+  snapshot row order. `detect.dispatch_round` and `detect.round_candidates` now
+  supply one shared round definition to the detector page, the backtest and the
+  field walk.
+- **Task 4 (validation baselines):** `validate.evaluate`'s `gap only` row now
+  calls `detect.rank_stations(..., weight_gap=1.0)` directly (`rank_by_gap` is
+  removed), so `backtest_cutoffs.parquet` and `backtest_orderings.parquet`
+  measure the exact same ranking. `staleness only` and the alternative
+  orderings in `backtest._by` now put renting stations ahead of closed
+  (`not_renting`) stations with stable `station_id` tie-breaking, and
+  `baseline_random` is computed over the labelled renting rankable population
+  rather than including closed stations.
+- **Task 5 (scoring the dispatched round):** Previous backtests scored only the
+  top 20 stations by dock gap, not the variable-size round the app actually
+  dispatches (`>=5` unaccounted docks held for 3 polls, `min_bikes = 0`,
+  renting and not dark). `backtest.score_dispatch` now scores that round at the
+  same 24 3-hourly Lyon cut-offs (2026-10-01 22:00 to 2026-10-04 19:00 UTC) and
+  writes `data/backtest_dispatch.parquet`.
+
+### The dark-station rule
+
+Inspecting the dispatched round on the shipped 1–4 Oct Lyon data before the fix
+showed 27 flags where a renting station reported zero bikes and zero free docks
+(1.1 per check); **0 of 27 (0.0%, 0.00× random)** held a disabled bike. By
+contrast, zero-bike stations that still reported free docks held a disabled
+bike in 36 of 42 flags.
+
+A station with `bikes == 0`, `docks_free == 0` and `capacity > 0` is
+now marked `dark`: it is never flagged for the mechanic's round and is listed
+beside `not_renting` stations as an outage for the operator. Zero-bike stations
+with free docks remain eligible for the round. On Paris at the same 24 checks,
+0 dark flags appear.
+
+**Provisional status (awaits A2):** the dark-station rule was chosen after
+looking at 1–4 Oct Lyon data. It is not yet an out-of-sample finding and must be
+confirmed on held-out days collected in A2 of the 2026-11-05 improvement plan.
+
+### Before and after (`python -m velib.backtest --save`, 24 Lyon checks, 3-hourly)
+
+#### Dispatched round (`backtest_dispatch.parquet`)
+
+"Before" is the pre-fix measurement from the 2026-11-22 review spec (old
+`>=1`-dock persistence, before `score_dispatch` existed so pooled lift was not
+yet computed). "After" is the regenerated `data/backtest_dispatch.parquet`.
+
+| Variant | Pooled share | Pooled lift | Mean per check (`flagged > 0`) | Mean lift per check | Flagged / check | Units / round | Dark / check |
+|---|---|---|---|---|---|---|---|
+| Before: dispatched with dark (`>=1` persist) | 84.2% | — | 73.9% | — | 11.9 | — | 1.1 (included) |
+| Before: without dark (`>=1` persist) | 93.0% | — | 85.6% | — | 10.8 | — | 1.1 (excluded) |
+| **After: shipped round (`>=5` persist, not dark)** | **92.6%** (212/229) | **1.80×** | **85.5%** (24/24 > random) | **2.16×** | **9.5** | **38.6** | **1.1** (27 total) |
+
+Requiring `gap >= 5` on all 3 consecutive polls (and restarting on >5-minute
+collection breaks) drops mean round size from 10.8 to 9.5 stations while
+keeping pooled share at 92.6% (1.80× random) and mean per check at 85.5% (2.16×
+random). Pooled lift (1.80×) is lower than mean lift per check (2.16×) because
+rounds grow to 32–42 stations during late-afternoon and evening peaks (18:00 and
+21:00 Paris time) when Lyon's random base rate is 0.65–0.70 (weighted random base
+rate 51.3% vs unweighted 40.8%).
+
+#### Top-20 methods benchmark (`backtest_cutoffs.parquet`, `k=20`)
+
+| Method | Before prec@20 | Before lift | After prec@20 | After lift | After worst | After > random |
+|---|---|---|---|---|---|---|
+| `gap only` | 90.8% | 2.33× | 90.8% | 2.33× | 60% | 24 / 24 |
+| `combined` (`weight_gap = 0.5`) | 56.5% | 1.39× | 56.5% | 1.39× | 25% | 22 / 24 |
+| `staleness only` | 19.6% | 0.47× | 17.9% | 0.42× | 0% | 0 / 24 |
+| `random` | 41.2% | 1.00× | 41.1% | 1.00× | 27% | — |
+
+#### Round orderings (`backtest_orderings.parquet`, `k=20`, `weight_gap = 1.0`)
+
+| Ordering | Before prec@20 | Before lift | Before units | After prec@20 | After lift | After units |
+|---|---|---|---|---|---|---|
+| Unaccounted docks (current) | 91.7% | 2.36× | 58.1 | 90.8% | 2.33× | 57.3 |
+| Gap score × bikes at risk (previous) | 89.8% | 2.30× | 51.3 | 89.0% | 2.28× | 50.6 |
+| Share of capacity | 86.3% | 2.20× | 50.0 | 86.0% | 2.20× | 49.6 |
+
+`gap only` in `cutoffs` and `Unaccounted docks (current)` in `orderings` now
+agree exactly at 90.8% (2.33× random); the −0.8 pp shift in `orderings` from
+91.7% comes from deterministic ascending `station_id` tie-breaking in
+`rank_stations`. Ordering by unaccounted docks still reaches 13.2% more
+disabled bikes per round than the previous score (57.3 vs 50.6).

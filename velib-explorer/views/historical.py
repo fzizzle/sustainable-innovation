@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from velib import ui  # noqa: E402
 
-st.set_page_config(page_title="Historical analysis", layout="wide")
+st.set_page_config(page_title="Historical analysis", page_icon=ui.PAGE_ICON, layout="wide")
 ui.apply_theme()
 
 TZ = "Europe/Paris"

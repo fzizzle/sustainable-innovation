@@ -359,3 +359,123 @@ def test_the_analyst_rule_flags_on_suspicion_instead():
 def test_a_flag_rule_needs_docks_or_a_suspicion_line():
     with pytest.raises(ValueError):
         detect.flagged(_certain(), min_persist=3)
+
+
+def test_a_one_poll_spike_is_not_held():
+    """Gaps 1, 1, 5 across minutes 0, 1, 2: holding >= 5 docks is only 1 poll."""
+    snaps = frame([
+        snap(0, bikes=10, docks=9, capacity=20, station="1"),
+        snap(1, bikes=10, docks=9, capacity=20, station="1"),
+        snap(2, bikes=10, docks=5, capacity=20, station="1"),
+    ])
+    ev = rentals.infer_events(snaps)
+    assert detect.gap_runs(snaps, min_gap=5).loc["1", "persistence"] == 1
+    cf = detect.certainty_frame(snaps, ev, {}, persist_gap=5)
+    assert not detect.flagged(cf, 3, min_docks=5).any()
+
+
+def test_a_collection_break_ends_the_run():
+    """A gap of more than MAX_POLL_MINUTES between polls breaks the run."""
+    snaps = frame([
+        snap(0, bikes=4, docks=10, capacity=20, station="1"),
+        snap(1, bikes=4, docks=10, capacity=20, station="1"),
+        snap(2, bikes=4, docks=10, capacity=20, station="1"),
+        snap(120, bikes=4, docks=10, capacity=20, station="1"),
+        snap(121, bikes=4, docks=10, capacity=20, station="1"),
+    ])
+    runs = detect.gap_runs(snaps, min_gap=5)
+    assert runs.loc["1", "persistence"] == 2
+    assert runs.loc["1", "held_since"] == pd.Timestamp(T0 + timedelta(minutes=120))
+
+
+def test_held_since_is_the_first_poll_of_the_run():
+    snaps = frame([
+        snap(0, bikes=10, docks=10, capacity=20, station="1"),   # gap 0
+        snap(1, bikes=10, docks=5, capacity=20, station="1"),    # gap 5
+        snap(2, bikes=10, docks=5, capacity=20, station="1"),    # gap 5
+        snap(3, bikes=10, docks=5, capacity=20, station="1"),    # gap 5
+        snap(3, bikes=10, docks=10, capacity=20, station="2"),   # clean latest poll
+    ])
+    runs = detect.gap_runs(snaps, min_gap=5)
+    assert runs.loc["1", "persistence"] == 3
+    assert runs.loc["1", "held_since"] == pd.Timestamp(T0 + timedelta(minutes=1))
+    assert runs.loc["2", "persistence"] == 0
+    assert pd.isna(runs.loc["2", "held_since"])
+
+
+def test_a_dark_station_is_marked_and_never_flagged():
+    """A renting station reporting 0 bikes and 0 free docks with capacity > 0
+    is marked dark and never flagged as broken bikes."""
+    snaps = frame([
+        snap(m, bikes=0, docks=0, capacity=20, station="dark", renting=True)
+        for m in (0, 1, 2)
+    ])
+    cf = detect.certainty_frame(snaps, rentals.infer_events(snaps), {}, persist_gap=5)
+    assert "dark" in cf.iloc[0]["flags"]
+    assert bool(detect.is_dark(cf).iloc[0]) is True
+    assert bool(detect.is_out_of_service(cf).iloc[0]) is True
+    assert bool(detect.flagged(cf, 3, min_docks=5).iloc[0]) is False
+
+
+def test_a_zero_bike_station_with_free_docks_can_be_flagged():
+    """0 bikes with free docks is NOT dark: a drained station with dead docks
+    still gets flagged."""
+    snaps = frame([
+        snap(m, bikes=0, docks=10, capacity=20, station="drained", renting=True)
+        for m in (0, 1, 2)
+    ])
+    cf = detect.certainty_frame(snaps, rentals.infer_events(snaps), {}, persist_gap=5)
+    assert bool(detect.is_dark(cf).iloc[0]) is False
+    assert bool(detect.flagged(cf, 3, min_docks=5).iloc[0]) is True
+
+
+def test_dispatch_round_orders_by_unaccounted_docks_then_likelihood():
+    cf = pd.DataFrame({
+        "station_id": [
+            "s_tie_b", "s_tie_a", "s_6_low", "s_big", "s_low_docks",
+            "s_dark", "s_closed", "s_short",
+        ],
+        "flags": ["", "", "", "", "", "dark", "not_renting", ""],
+        "broken_estimate": [6, 6, 6, 10, 5, 20, 20, 15],
+        "likelihood": [0.9, 0.9, 0.7, 0.5, 1.0, 1.0, 1.0, 1.0],
+        "persistence": [4, 4, 4, 4, 4, 4, 4, 2],
+    })
+    out = detect.dispatch_round(cf, min_persist=3, min_docks=5)
+    assert out["station_id"].tolist() == [
+        "s_big", "s_tie_a", "s_tie_b", "s_6_low", "s_low_docks",
+    ]
+
+
+def test_dispatch_round_orders_by_likelihood_in_analyst_mode():
+    cf = pd.DataFrame({
+        "station_id": [
+            "s_big_low", "s_small_high", "s_tie_b", "s_tie_a",
+            "s_same_l_small", "s_dark", "s_below",
+        ],
+        "flags": ["", "", "", "", "", "dark", ""],
+        "broken_estimate": [12, 5, 7, 7, 4, 20, 10],
+        "likelihood": [0.7, 0.95, 0.85, 0.85, 0.85, 1.0, 0.5],
+        "persistence": [4, 4, 4, 4, 4, 4, 4],
+    })
+    out = detect.dispatch_round(cf, min_persist=3, confidence=0.6)
+    assert out["station_id"].tolist() == [
+        "s_small_high", "s_tie_a", "s_tie_b", "s_same_l_small", "s_big_low",
+    ]
+
+
+def test_meets_absorbs_float_noise():
+    assert detect.meets(0.5999999999999999, 0.6)
+    assert not detect.meets(0.59, 0.6)
+
+
+def test_ranking_ties_do_not_depend_on_row_order():
+    rows = [
+        snap(0, bikes=5, docks=10, capacity=20, station="b"),
+        snap(0, bikes=5, docks=10, capacity=20, station="a"),
+    ]
+    forward = frame(rows)
+    reversed_frame = frame(list(reversed(rows)))
+    r_fwd = detect.rank_stations(forward, rentals.infer_events(forward), {}, weight_gap=1.0)
+    r_rev = detect.rank_stations(reversed_frame, rentals.infer_events(reversed_frame), {}, weight_gap=1.0)
+    assert r_fwd["station_id"].tolist() == ["a", "b"]
+    assert r_rev["station_id"].tolist() == ["a", "b"]

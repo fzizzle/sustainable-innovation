@@ -222,6 +222,23 @@ def test_tooltip_for_an_out_of_service_station_drops_the_suspicion_rows():
     assert "unaccounted" in html
 
 
+def test_a_dark_station_reads_as_out_of_service_on_hover():
+    fields = ui.live_tooltip_fields(
+        _tip_row(flags="dark", is_flagged=False, bikes=0, gap=16, broken_estimate=16))
+    assert fields["tip_status"] == "Out of service (station dark)"
+    assert fields["tip_color"] == ui.theme().muted
+    assert fields["tip_signals_display"] == "none"
+
+
+def test_a_closed_dark_station_reads_as_not_renting():
+    fields = ui.live_tooltip_fields(
+        _tip_row(flags="not_renting,dark", is_flagged=False, bikes=0, gap=16,
+                 broken_estimate=16))
+    assert fields["tip_status"] == "Out of service (not renting)"
+    assert fields["tip_color"] == ui.theme().muted
+    assert fields["tip_signals_display"] == "none"
+
+
 def test_tooltip_does_not_invent_free_docks_when_the_feed_over_counts():
     """bikes + free docks > capacity (a negative gap): nothing is unaccounted
     for, and the free-dock figure is what the feed implies, not clamped."""
@@ -277,7 +294,7 @@ def test_the_tooltip_card_follows_the_app_theme():
     papier = themes.THEMES[themes.DEFAULT]
     style = ui.live_tooltip_style()
     assert (style["backgroundColor"], style["color"]) == (papier.surface, papier.text)
-    assert ui.live_tooltip_fields(_tip_row())["tip_color"] == papier.fault
+    assert ui.live_tooltip_fields(_tip_row())["tip_color"] == themes.ink(papier.fault, papier)
     html = ui.live_tooltip_html(_tip_row())
     assert papier.muted in html and "#EAEDE8" not in html
 
@@ -420,7 +437,8 @@ def test_neighbouring_flagged_docks_that_began_together_share_one_label():
 
 def _why_row(**over):
     row = {**_tip_row(), "likelihood": 0.81, "gap_score": 0.67, "staleness": 0.95,
-           "idle_minutes": 33.4}
+           "idle_minutes": 33.4,
+           "held_since": pd.Timestamp("2026-10-01T10:00+02:00")}
     row.update(over)
     return pd.Series(row)
 
@@ -713,7 +731,7 @@ def _plain(**over):
     """The rule as the page states it: at least 5 unaccounted docks for 3 min."""
     first = pd.Timestamp("2026-10-02T00:00+02:00")
     flagged_since = {7: first, 8: first, 9: first, 10: first, 11: first}
-    over = {"broken_estimate": 5, "gap": 5, "bikes": 11, **over}
+    over = {"broken_estimate": 5, "gap": 5, "bikes": 11, "held_since": first, **over}
     row = _why_row(**over)
     return ui.flag_reasons(row, weight_gap=1.0, confidence=None, min_persist=3,
                            flagged_since=flagged_since if row["is_flagged"] else None,
@@ -744,6 +762,64 @@ def test_the_plain_rules_card_says_which_condition_failed():
         _plain(is_flagged=False, broken_estimate=3, gap=3, persistence=1), "#56656C")
     assert "✗ 3 unaccounted · needs 5" in html
     assert "✗ held 1 min · needs 3 min" in html
+
+
+def test_since_is_when_the_threshold_was_reached():
+    first = pd.Timestamp("2026-10-02T00:00+02:00")
+    now = pd.Timestamp("2026-10-04T21:10+02:00")
+    held_since = now - pd.Timedelta(minutes=10)
+    why = ui.flag_reasons(
+        _why_row(broken_estimate=5, gap=5, bikes=11, held_since=held_since),
+        weight_gap=1.0, confidence=None, min_persist=3,
+        flagged_since={7: first, 8: held_since, 9: held_since,
+                       10: held_since, 11: held_since},
+        first_poll=first, now=now, min_docks=5)
+    assert why["figures"]["since"] == "since 21:00"
+    assert "since at least" not in why["figures"]["since"]
+    assert "since at least 02 Oct 00:00" in why["docks"]
+    no_since = ui.flag_reasons(
+        _why_row(broken_estimate=5, gap=5, bikes=11, held_since=pd.NaT),
+        weight_gap=1.0, confidence=None, min_persist=3,
+        flagged_since={7: first}, first_poll=first, now=now, min_docks=5)
+    assert no_since["figures"]["since"] is None
+
+
+def test_the_unaccounted_card_does_not_repeat_itself():
+    why = _plain()
+    since = why["figures"]["since"]
+    assert since is not None
+    html = ui.flag_reasons_html(why, "#C7372F")
+    assert html.count(since) == 1
+    assert "✓ held 119 min · needs 3 min" in html
+
+
+def test_a_dark_station_explains_itself():
+    why = ui.flag_reasons(
+        _why_row(flags="dark", is_flagged=False, bikes=0, broken_estimate=16, gap=16),
+        weight_gap=0.5, confidence=0.75, min_persist=3)
+    assert why["title"] == "Why it is not flagged"
+    assert len(why["checks"]) == 1
+    label, text, met = why["checks"][0]
+    assert label == "Station dark"
+    assert "no bikes and no free docks" in text
+    assert met is False
+    both = ui.flag_reasons(
+        _why_row(flags="not_renting,dark", is_flagged=False, bikes=0,
+                 broken_estimate=16, gap=16),
+        weight_gap=0.5, confidence=0.75, min_persist=3)
+    assert [lbl for lbl, _, _ in both["checks"]] == ["Out of service"]
+
+
+def test_suspicion_at_the_line_reads_as_met():
+    why = ui.flag_reasons(
+        _why_row(likelihood=0.5999999999999999, pct=60),
+        weight_gap=0.5, confidence=0.6, min_persist=3)
+    checks = {label: (text, met) for label, text, met in why["checks"]}
+    text, met = checks["Suspicion"]
+    assert met is True
+    assert "at or above" in text
+    html = ui.flag_reasons_html(why, "#F0685C")
+    assert "✓ clears the 60% flag line" in html
 
 
 def _round_rows():
@@ -795,3 +871,42 @@ def test_a_chart_labelled_at_its_line_ends_has_no_legend():
     assert texts == ["A", "B"]
     ys = [a.y for a in fig.layout.annotations]
     assert abs(ys[0] - ys[1]) >= 0.05 - 1e-9
+
+
+def test_held_since_uses_its_own_first_poll_for_open_endedness():
+    collection_start = pd.Timestamp("2026-10-01T12:00+02:00")
+    trace_start = pd.Timestamp("2026-10-02T00:00+02:00")
+    now = pd.Timestamp("2026-10-04T21:10+02:00")
+
+    open_row = _why_row(broken_estimate=5, gap=5, bikes=11, held_since=collection_start)
+    open_why = ui.flag_reasons(
+        open_row, weight_gap=1.0, confidence=None, min_persist=3,
+        flagged_since={7: trace_start}, first_poll=trace_start, now=now,
+        min_docks=5, held_first_poll=collection_start)
+    assert open_why["figures"]["since"] == "since at least 01 Oct"
+    assert open_why["docks"] == "1 unaccounted for since at least 02 Oct 00:00"
+
+    after_start = pd.Timestamp("2026-10-01T14:30+02:00")
+    bounded_row = _why_row(broken_estimate=5, gap=5, bikes=11, held_since=after_start)
+    bounded_why = ui.flag_reasons(
+        bounded_row, weight_gap=1.0, confidence=None, min_persist=3,
+        flagged_since={7: trace_start}, first_poll=trace_start, now=now,
+        min_docks=5, held_first_poll=collection_start)
+    assert bounded_why["figures"]["since"] == "since 01 Oct 14:30"
+    assert "at least" not in bounded_why["figures"]["since"]
+
+
+def test_flagged_text_colours_meet_wcag_aa_on_ground_and_surface():
+    from velib import history
+    active = ui.theme()
+    fields = ui.live_tooltip_fields(_tip_row())
+    assert themes.contrast(fields["tip_color"], active.ground) >= 4.5
+    assert themes.contrast(fields["tip_color"], active.surface) >= 4.5
+    assert themes.contrast(fields["tip_gap_color"], active.ground) >= 4.5
+    assert fields["tip_color"] == themes.ink(active.fault, active)
+
+    slots, moves = _station_day()
+    fig = ui.station_day_figure(slots, moves, flagged_since=history.unaccounted_since(slots))
+    ann = fig.layout.annotations[0]
+    assert themes.contrast(ann.font.color, active.ground) >= 4.5
+    assert ann.font.color == themes.ink(active.fault, active)

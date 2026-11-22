@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="C-B-F minimal wordmark logo (light)">
+  <defs>
+    <!-- 135-degree fault hatch bar representing the dock gap inside the monogram -->
+    <pattern id="cbf-hatch-light" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="12" height="12" fill="#F7D7D4"/>
+      <rect x="0" y="0" width="6.5" height="12" fill="#C7372F"/>
+    </pattern>
+  </defs>
+
+  <!-- Minimal Swiss instrument plate (Zinc theme) -->
+  <rect x="6" y="6" width="228" height="228" rx="16" fill="#FFFFFF" stroke="#1C2B33" stroke-width="5"/>
+
+  <!-- Outlined architectural letterforms: C − B − F -->
+  <!-- Letter C (Capacity) -->
+  <path d="M 62 66 L 34 66 L 34 142 L 62 142" fill="none" stroke="#1C2B33" stroke-width="15" stroke-linecap="square" stroke-linejoin="miter"/>
+
+  <!-- First minus sign -->
+  <rect x="71" y="97" width="16" height="12" fill="#56656C"/>
+
+  <!-- Letter B (Bikes: mechanical + electric) -->
+  <path d="M 98 66 L 124 66 C 136 66, 136 102, 122 102 L 98 102 Z
+           M 98 102 L 126 102 C 139 102, 139 142, 125 142 L 98 142 Z"
+        fill="none" stroke="#1C2B33" stroke-width="14" stroke-linejoin="miter"/>
+
+  <!-- Second minus sign -->
+  <rect x="145" y="97" width="16" height="12" fill="#56656C"/>
+
+  <!-- Letter F (Free docks) -->
+  <path d="M 204 66 L 173 66 L 173 142 M 173 103 L 198 103" fill="none" stroke="#1C2B33" stroke-width="15" stroke-linecap="square" stroke-linejoin="miter"/>
+
+  <!-- The Result Bar: Unaccounted Dock Gap (135° red hatch strip below the equation) -->
+  <rect x="26" y="166" width="136" height="22" rx="3" fill="url(#cbf-hatch-light)" stroke="#C7372F" stroke-width="3.5"/>
+
+  <!-- Threshold pill badge next to the hatch bar -->
+  <rect x="170" y="166" width="44" height="22" rx="3" fill="#C7372F"/>
+  <text x="192" y="182" text-anchor="middle" font-family="ui-monospace, 'IBM Plex Mono', monospace" font-size="14" font-weight="800" fill="#FFFFFF">≥ 5</text>
+
+  <!-- Minimal bottom legend -->
+  <text x="26" y="213" font-family="ui-monospace, 'IBM Plex Mono', monospace" font-size="11" font-weight="700" letter-spacing="1.2" fill="#56656C">CAPACITY − BIKES − FREE</text>
+  <circle cx="206" cy="209" r="5" fill="#3C8D4E"/>
+</svg>

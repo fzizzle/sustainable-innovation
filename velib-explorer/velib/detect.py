@@ -19,20 +19,33 @@ import math
 
 import pandas as pd
 
+from velib import config
+
 RANKING_COLUMNS = (
     "station_id", "city", "station_name", "lat", "lon", "bikes", "capacity",
     "gap", "idle_minutes", "staleness", "rate_per_hour", "expected_rentals",
     "gap_score", "score", "suspect_bikes", "flags",
 )
-CERTAINTY_COLUMNS = RANKING_COLUMNS + ("likelihood", "broken_estimate", "persistence")
+CERTAINTY_COLUMNS = RANKING_COLUMNS + (
+    "likelihood", "broken_estimate", "persistence", "held_since",
+)
 
 DEFAULT_WEIGHT_GAP = 0.5
 DEFAULT_MIN_BIKES = 1
+DEFAULT_MIN_DOCKS = 5
+DEFAULT_MIN_PERSIST = 3
+FLAG_TOLERANCE = 1e-9
 # Beyond this the gap score saturates: 6 dead docks is not twice as urgent as 3.
 GAP_SATURATION = 6.0
 # A station whose last_reported heartbeat is more than this far behind the poll
 # time is flagged as a stale feed reading, not treated as a mechanical fault.
 STALE_FEED_MINUTES = 60
+
+
+def meets(value: float, line: float) -> bool:
+    """Whether `value` reaches `line`, absorbing IEEE-754 rounding noise.
+    Works on scalars and pandas Series alike."""
+    return value >= line - FLAG_TOLERANCE
 
 
 class RateTable:
@@ -108,30 +121,69 @@ def dock_gap(snapshots):
             - snapshots["docks_free"].astype("Int32"))
 
 
-def gap_persistence(snapshots):
-    """For each station, how many of the most-recent *consecutive* polls carried a
-    dock gap (capacity - bikes - free docks >= 1).
+def gap_runs(snapshots, min_gap=1):
+    """For each station, the trailing run of consecutive polls with a dock gap
+    of at least `min_gap` (capacity - bikes - free docks >= min_gap).
+
+    A run ends at a poll with gap < min_gap, or where the time to the next poll
+    is more than `config.MAX_POLL_MINUTES` (a collection break restarts the
+    run rather than bridging it).
+
+    Single-city by contract: station_id is unique only within a city. Returns a
+    DataFrame indexed by `station_id` with columns `persistence` (int, length of
+    the trailing run) and `held_since` (Timestamp of the first poll of that run,
+    or NaT when `persistence == 0`).
+    """
+    if snapshots.empty:
+        return pd.DataFrame(
+            {"persistence": pd.Series(dtype="int64"),
+             "held_since": pd.Series(dtype="datetime64[ns, UTC]")},
+            index=pd.Index([], name="station_id"),
+        )
+    if "city" in snapshots.columns:
+        cities = set(snapshots["city"].dropna().unique())
+        if len(cities) > 1:
+            raise ValueError(
+                f"gap_runs needs one city at a time, got {sorted(cities)}; "
+                "station ids are not unique across cities")
+
+    rows = {}
+    for station_id, group in snapshots.sort_values("ts").groupby("station_id", sort=True):
+        gaps = (group["capacity"].astype("Float64")
+                - group["bikes"].astype("Float64")
+                - group["docks_free"].astype("Float64")).fillna(0).tolist()
+        times = group["ts"].tolist()
+        run = 0
+        held_since = pd.NaT
+        for i in range(len(gaps) - 1, -1, -1):
+            if run > 0:
+                gap_minutes = (times[i + 1] - times[i]).total_seconds() / 60.0
+                if gap_minutes > config.MAX_POLL_MINUTES:
+                    break
+            if gaps[i] >= min_gap:
+                run += 1
+                held_since = times[i]
+            else:
+                break
+        rows[station_id] = (run, held_since)
+    out = pd.DataFrame.from_dict(
+        rows, orient="index", columns=["persistence", "held_since"])
+    out.index.name = "station_id"
+    out["persistence"] = out["persistence"].astype("int64")
+    return out
+
+
+def gap_persistence(snapshots, min_gap=1):
+    """For each station, how many of the most-recent *consecutive* polls carried
+    a dock gap of at least `min_gap` (capacity - bikes - free docks >= min_gap),
+    stopping at any collection break longer than `config.MAX_POLL_MINUTES`.
 
     This is the debounce that separates a standing fault from noise: a rebalancing
     van or a one-poll mis-report scores 1, a bike that has been stuck unrentable
     for ten polls scores 10, and a station whose latest poll is clean scores 0.
-    Returns a Series indexed by station_id.
+    Returns a Series indexed by station_id named `persistence`.
     """
-    if snapshots.empty:
-        return pd.Series(dtype="int64")
-    runs = {}
-    for station_id, group in snapshots.sort_values("ts").groupby("station_id"):
-        gap = (group["capacity"].astype("Float64")
-               - group["bikes"].astype("Float64")
-               - group["docks_free"].astype("Float64")).fillna(0)
-        run = 0
-        for value in reversed(gap.tolist()):
-            if value >= 1:
-                run += 1
-            else:
-                break
-        runs[station_id] = run
-    return pd.Series(runs, name="persistence")
+    return gap_runs(snapshots, min_gap=min_gap)["persistence"]
 
 
 def spells(events):
@@ -162,7 +214,8 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
                   min_bikes=DEFAULT_MIN_BIKES, gap_saturation=GAP_SATURATION):
     """
     One row per station, worst first: renting stations by score, then the
-    stations that are not renting (flagged `not_renting`), also by score.
+    stations that are not renting (flagged `not_renting`), also by score. Ties
+    are broken stably by ascending `station_id` rather than input row order.
 
     score = weight_gap * max(gap, 0) + (1 - weight_gap) * staleness * suspect_bikes
 
@@ -173,7 +226,8 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     Lyon backtest (choosing on 1-2 Oct, confirming on 3-4 Oct) the absolute gap
     put more disabled bikes on the round. Out-of-service stations go last: a
     mechanic's round is for stations people can rent from, and on Lyon they
-    rarely hold a disabled bike.
+    rarely hold a disabled bike. Stations reporting `bikes == 0`,
+    `docks_free == 0`, and `capacity > 0` are marked `dark` in `flags`.
     """
     if snapshots.empty:
         return pd.DataFrame(columns=list(RANKING_COLUMNS))
@@ -246,6 +300,11 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
             marks.append("negative_gap")
         if not bool(row.is_renting):
             marks.append("not_renting")
+        if (pd.notna(row.bikes) and pd.notna(row.docks_free)
+                and pd.notna(row.capacity)
+                and row.bikes == 0 and row.docks_free == 0
+                and row.capacity > 0):
+            marks.append("dark")
         if pd.isna(row.last_reported):
             marks.append("no_last_reported")
         else:
@@ -257,15 +316,37 @@ def rank_stations(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
 
     ranked = latest[latest["bikes"].astype("Float64").fillna(0) >= min_bikes]
     ranked = (ranked.assign(_renting=ranked["is_renting"].fillna(False).astype(bool))
+              .sort_values("station_id", ascending=True, kind="stable")
               .sort_values(["_renting", "score"], ascending=False, kind="stable"))
     return ranked[list(RANKING_COLUMNS)].reset_index(drop=True)
 
 
+def _has_flag(frame, mark):
+    if frame.empty:
+        return pd.Series(False, index=frame.index, dtype=bool)
+    return frame["flags"].fillna("").str.contains(
+        rf"(?:^|,){mark}(?:,|$)", regex=True).astype(bool)
+
+
+def is_dark(frame):
+    """Rows marked `dark` in `flags` (zero bikes, zero free docks, positive
+    capacity)."""
+    return _has_flag(frame, "dark")
+
+
+def is_out_of_service(frame):
+    """Rows marked either `not_renting` or `dark` in `flags`."""
+    return _has_flag(frame, "not_renting") | is_dark(frame)
+
+
 def certainty_frame(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
-                    as_of=None):
+                    as_of=None, persist_gap=1):
     """
     Per-station suspicion for the live map: EVERY station (min_bikes=0), each
-    with a [0,1] `likelihood` and an integer `broken_estimate`.
+    with a [0,1] `likelihood`, an integer `broken_estimate`, `persistence`
+    (consecutive trailing polls with `gap >= persist_gap`, broken by collection
+    gaps longer than `config.MAX_POLL_MINUTES`), and `held_since` (the Timestamp
+    of the first poll of that run, or NaT when `persistence == 0`).
 
     likelihood = weight_gap * gap_score + (1 - weight_gap) * staleness. This is
     the same blend rank_stations multiplies by suspect_bikes for its urgency
@@ -281,6 +362,9 @@ def certainty_frame(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     passed through unchanged — estimated once over the whole window — because the
     time-varying signal is the gap and the idle spell, which as_of does move;
     re-estimating the slow, weak demand rate per frame is not worth the cost.
+
+    persist_gap: minimum dock gap required on each poll of the persistence run
+    passed to `gap_runs` (default 1, matching analyst mode's >=1-dock debounce).
 
     Builds only on rank_stations, so it inherits the guarantee that no disabled
     label is ever read.
@@ -300,24 +384,47 @@ def certainty_frame(snapshots, events, rates, weight_gap=DEFAULT_WEIGHT_GAP,
     ).clip(0.0, 1.0).astype(float)
     ranked["broken_estimate"] = (ranked["gap"].astype("Float64").fillna(0)
                                  .clip(lower=0).astype(int))
-    # persistence uses the same as_of-filtered snapshots, so scrubbing back in
-    # time also rewinds how long each fault had persisted by then.
-    pers = gap_persistence(snapshots)
-    ranked["persistence"] = ranked["station_id"].map(pers).fillna(0).astype(int)
+    # persistence and held_since use the same as_of-filtered snapshots, so
+    # scrubbing back in time also rewinds how long each fault had persisted.
+    runs = gap_runs(snapshots, min_gap=persist_gap)
+    ranked["persistence"] = ranked["station_id"].map(runs["persistence"]).fillna(0).astype(int)
+    ranked["held_since"] = ranked["station_id"].map(runs["held_since"])
     return ranked[list(CERTAINTY_COLUMNS)]
 
 
 def flagged(frame, min_persist, min_docks=None, confidence=None):
-    """Which certainty_frame rows the detector flags: renting, the gap held for
-    at least `min_persist` polls, and either at least `min_docks` unaccounted
-    docks (the rule the page states in plain words) or, for analysts, a
-    suspicion of at least `confidence`."""
+    """Which certainty_frame rows the detector flags: renting, not dark, the gap
+    held for at least `min_persist` polls, and either at least `min_docks`
+    unaccounted docks (the rule the page states in plain words) or, for
+    analysts, a suspicion of at least `confidence`."""
     if (min_docks is None) == (confidence is None):
         raise ValueError("give exactly one of min_docks or confidence")
-    renting = ~frame["flags"].fillna("").str.contains("not_renting")
+    renting = ~_has_flag(frame, "not_renting")
+    dark = is_dark(frame)
     held = frame["persistence"] >= min_persist
     if min_docks is not None:
         enough = frame["broken_estimate"] >= min_docks
     else:
-        enough = frame["likelihood"] >= confidence - 1e-9
-    return renting & held & enough
+        enough = meets(frame["likelihood"], confidence)
+    return renting & ~dark & held & enough
+
+
+def round_candidates(frame, by_score=False):
+    """Rows that are not out of service (`~is_out_of_service`), stably ordered
+    from ascending `station_id` by `["broken_estimate", "likelihood"]`
+    descending, or by `["likelihood", "broken_estimate"]` when `by_score` is
+    set."""
+    candidates = frame[~is_out_of_service(frame)]
+    order = (["likelihood", "broken_estimate"] if by_score
+             else ["broken_estimate", "likelihood"])
+    return (candidates.sort_values("station_id", ascending=True, kind="stable")
+            .sort_values(order, ascending=False, kind="stable")
+            .reset_index(drop=True))
+
+
+def dispatch_round(frame, min_persist, min_docks=None, confidence=None):
+    """The mechanic's round: `round_candidates` restricted to `flagged` rows,
+    ordered by suspicion when `confidence` is given and by unaccounted docks
+    otherwise."""
+    keep = flagged(frame, min_persist, min_docks=min_docks, confidence=confidence)
+    return round_candidates(frame[keep], by_score=confidence is not None)

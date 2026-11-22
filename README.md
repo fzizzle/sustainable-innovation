@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="velib-explorer/static/brand/docktally-lockup-dark.svg">
+  <img src="velib-explorer/static/brand/docktally-lockup.svg" alt="Docktally" height="64">
+</picture>
+
 # Vélib' maintenance
 
 **Find the broken bikes before the riders do, using nothing but open data.**
@@ -23,7 +28,9 @@ dock gap = capacity − bikes − free docks
 ```
 
 The feed publishes all three numbers, so the gap is free to compute. In the
-best case, a gap that persists means a mechanic is needed there.
+best case, a gap that persists means a mechanic is needed there. It catches
+bikes and docks the feed has already taken out of service. A broken bike the
+feed still counts as available leaves no gap.
 
 ## Does it work?
 
@@ -32,20 +39,29 @@ does, and Lyon uses the same data standard. So the detector was replayed on
 Lyon at 24 past moments, each time seeing only the data available then, and
 scored against Lyon's own count.
 
-| | Top 20 stations holding a disabled bike | vs random |
-|---|---|---|
-| **Dock gap (the detector)** | **91%** | **2.3×**, ahead of random at 24 of 24 checks |
-| Random stations | 41% | 1.0× |
-| Staleness alone (time since a rental) | 20% | 0.5× |
+| | Share holding a disabled bike | vs random | Stations per round |
+|---|---|---|---|
+| **Dispatched round (≥5 unaccounted docks, 3 polls, not dark)** | **93%** (pooled) | **1.8×**, ahead of random at 24 of 24 checks | 9.5 |
+| Top 20 by dock gap (benchmark) | 91% | 2.3×, ahead of random at 24 of 24 checks | 20 |
+| Random stations | 41% | 1.0× | — |
+| Staleness alone (time since a rental) | 18% | 0.4× | 20 |
+
+The dispatched row is pooled over all 229 stations on the round against a
+station-weighted random rate of 51% (evening rounds grow to 32–42 stations when
+the base rate is 65–70%); its mean per check is 86% (2.2× random). The other
+rows are 24-check means.
 
 ![Detector validation: precision at each of 24 checks over 2–4 Oct, the dock gap far above random](docs/images/validation.png)
 
 Ordering the round by the size of the gap, rather than by a blended score,
-reaches about **13% more disabled bikes per round**. That choice was made on
-1–2 Oct and confirmed on 3–4 Oct. All results, including the ones that did not
-work, are in [`docs/validation-log.md`](docs/validation-log.md).
+reaches about **13% more disabled bikes per round**. That ordering choice was
+made on 1–2 Oct and confirmed on 3–4 Oct. All results, including the ones that
+did not work, are in [`docs/validation-log.md`](docs/validation-log.md).
 
 ## What's inside
+
+The app has five pages in two groups. **Operations** is for the people sent out
+today: the detector and rebalancing. **Analysis** is the evidence behind them.
 
 ### 1. Broken bike detector
 
@@ -75,32 +91,32 @@ ten minutes run underneath.
 
 ![A station's day: 33 docks unaccounted all day, with rentals and returns below](docs/images/station-day.png)
 
-### 2. Detector validation
+### 2. Rebalancing
+
+When the network drains or fills up, and which stations need a van at which
+hour.
+
+![Rebalancing: empty and full by hour of day, and the stations that need a van](docs/images/rebalancing.png)
+
+### 3. Detector validation
 
 The backtest above, run live. The page also prepares a **blind field walk** for
 Paris. It mixes top-ranked stations with random controls on one sheet, with no
 scores on it, so whoever walks it cannot tell which stations are "supposed" to
 be broken.
 
-### 3. Historical analysis
+### 4. Historical analysis
 
 How often stations were empty or full in 2020–21 compared with 2026, by hour
 and by day type, with a filter by arrondissement.
 
 ![Historical analysis: empty and full rates by hour, 2020–21 against 2026](docs/images/historical.png)
 
-### 4. Problem stations
+### 5. Problem stations
 
 The stations that are chronically empty or full, on a map and in a table.
 
 ![Problem stations: a heat map of central Paris by share of time empty or full](docs/images/problem-stations.png)
-
-### 5. Rebalancing
-
-When the network drains or fills up, and which stations need a van at which
-hour.
-
-![Rebalancing: empty and full by hour of day, and the stations that need a van](docs/images/rebalancing.png)
 
 ## Try it
 
@@ -118,7 +134,7 @@ To collect fresh data from Paris and Lyon every minute, run:
 ./run_poller.sh start      # status | stop
 ```
 
-The test suite has 361 tests and takes about 15 s:
+The test suite has 442 tests and takes about 18 s:
 
 ```bash
 python3 -m pytest
@@ -144,6 +160,10 @@ validation city.
 
 - **Four days of data.** The results hold over 1–4 Oct 2026. More data, and a
   test on days nobody has looked at, come next. See the plan below.
+- **The dark-station rule is provisional.** Setting dark stations aside (zero
+  bikes and zero free docks) was chosen on 1–4 Oct — before it, the pooled share
+  was 84% rather than 93%. It is confirmed only once it holds on days collected
+  later (A2).
 - **Paris cannot be scored from the feed.** Lyon stands in for it, and on Lyon
   the gap partly rebuilds the label it is scored against. The blind field walk
   is the independent check.
@@ -165,7 +185,7 @@ Python 3.14 · Streamlit · pandas · pydeck · Plotly · statsmodels · pytest
 | [`velib-data/`](velib-data/) | A copy of the 2020–21 upstream archiver, pointed at the live endpoint |
 | [`docs/validation-log.md`](docs/validation-log.md) | Every detector result, dated and append-only |
 | [`docs/broken-bike-detector-build-log.md`](docs/broken-bike-detector-build-log.md) | Review rulings and open questions from the build |
-| [`docs/superpowers/plans/`](docs/superpowers/plans/) | Specs and plans by date. Next up: the [improvement plan](docs/superpowers/plans/2026-11-05-improvement-plan.md) and the [UI/UX review](docs/superpowers/plans/2026-11-05-ui-ux-review.md) |
+| [`docs/superpowers/plans/`](docs/superpowers/plans/) | Specs and plans by date. Latest: the [2026-11-22 review fixes](docs/superpowers/plans/2026-11-22-review-fixes.md). Next up: the [improvement plan](docs/superpowers/plans/2026-11-05-improvement-plan.md) |
 
 `velib-explorer` is the default branch. Work happens on short-lived `feat/…`,
 `fix/…`, `docs/…` or `data/…` branches and is merged through a pull request.

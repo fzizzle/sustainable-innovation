@@ -40,14 +40,18 @@ def rolling_backtest(snapshots, events, start, end, freq="6h",
 
 ORDERING_COLUMNS = ("cutoff", "ordering", "precision", "units")
 SWEEP_COLUMNS = ("cutoff", "weight_gap", "precision", "random")
+DISPATCH_COLUMNS = ("cutoff", "flagged", "hits", "units", "random", "dark")
 SWEEP_WEIGHTS = (0.0, 0.25, 0.5, 0.75, 0.9, 1.0)
 CURRENT_ORDERING = "Unaccounted docks (current)"
 
 
 def _by(column_of):
     def order(ranked):
-        return (ranked.assign(_key=column_of(ranked))
-                .sort_values("_key", ascending=False, kind="stable"))
+        return (ranked.assign(_renting=~detect._has_flag(ranked, "not_renting"),
+                              _key=column_of(ranked))
+                .sort_values("station_id", ascending=True, kind="stable")
+                .sort_values(["_renting", "_key"], ascending=False, kind="stable")
+                .drop(columns=["_renting", "_key"]))
     return order
 
 
@@ -105,19 +109,62 @@ def sweep_over_time(snapshots, events, cutoffs, weights=SWEEP_WEIGHTS, k=20,
     return pd.DataFrame(rows, columns=list(SWEEP_COLUMNS))
 
 
+def score_dispatch(snapshots, events, cutoffs,
+                   min_docks=detect.DEFAULT_MIN_DOCKS,
+                   min_persist=detect.DEFAULT_MIN_PERSIST,
+                   alpha=demand.DEFAULT_ALPHA):
+    """Score the round the app actually dispatches at each cut-off.
+
+    Uses `weight_gap=1.0` and `persist_gap=min_docks`, and compares hits
+    against `baseline_random` over the labelled `round_candidates` stations.
+    Unlabelled stations in the round count as not-hits, matching
+    `validate.precision_at_k`.
+    """
+    rows = []
+    for cutoff in cutoffs:
+        seen, past, rates = _cutoff_data(snapshots, events, cutoff, alpha)
+        if seen.empty:
+            continue
+        frame = detect.certainty_frame(
+            seen, past, rates, weight_gap=1.0, persist_gap=min_docks)
+        round_df = detect.dispatch_round(
+            frame, min_persist=min_persist, min_docks=min_docks)
+        candidates = detect.round_candidates(frame)
+        labels = validate.label_stations(seen)
+        truth = dict(zip(labels["station_id"], labels["has_disabled"]))
+        flagged_count = len(round_df)
+        hits = sum(bool(truth.get(s, False)) for s in round_df["station_id"])
+        units = validate.units_at_k(round_df, labels, k=flagged_count)
+        cand_labels = labels[labels["station_id"].isin(candidates["station_id"])]
+        random_rate = validate.baseline_random(cand_labels)
+        dark = int(
+            (detect.is_dark(frame) & ~detect._has_flag(frame, "not_renting")).sum()
+        )
+        rows.append({
+            "cutoff": cutoff,
+            "flagged": flagged_count,
+            "hits": hits,
+            "units": units,
+            "random": random_rate,
+            "dark": dark,
+        })
+    return pd.DataFrame(rows, columns=list(DISPATCH_COLUMNS))
+
+
 def save_report(snapshots, events, directory=config.DATA_DIR, freq="3h",
                 sweep_freq="6h", warmup=WARMUP, weights=SWEEP_WEIGHTS, k=20):
-    """Write the three tables the validation page reads; return their paths."""
+    """Write the four tables the validation page reads; return their paths."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     start, end = snapshots["ts"].min() + warmup, snapshots["ts"].max()
+    grid = pd.date_range(start, end, freq=freq)
     tables = {
         "cutoffs": rolling_backtest(snapshots, events, start, end, freq=freq, k=k),
-        "orderings": compare_orderings(
-            snapshots, events, pd.date_range(start, end, freq=freq), k=k),
+        "orderings": compare_orderings(snapshots, events, grid, k=k),
         "sweep": sweep_over_time(
             snapshots, events, pd.date_range(start, end, freq=sweep_freq),
             weights=weights, k=k),
+        "dispatch": score_dispatch(snapshots, events, grid),
     }
     paths = {}
     for name, table in tables.items():

@@ -1,3 +1,5 @@
+import io
+
 import pandas as pd
 import pytest
 
@@ -20,6 +22,7 @@ def ranked(n=40):
         "score": [float(n - i) for i in range(n)],
         "suspect_bikes": [10.0] * n,
         "flags": [""] * n,
+        "flagged": [i < 10 for i in range(n)],
     })
 
 
@@ -141,3 +144,202 @@ def test_the_walk_keeps_the_ranking_order_it_is_given():
     frame.loc[0, "score"] = -1.0             # first by ranking, lowest score
     _, key = fieldwork.build_walk(frame, n_top=1, n_control=0, seed=0)
     assert key.loc[key["group"] == "top", "station_id"].tolist() == ["S000"]
+
+
+def test_controls_never_include_closed_or_dark_stations():
+    frame = ranked(12)
+    # Top 3 are S000..S002; after that only S003, S004, S005 are in service.
+    frame.loc[6:7, "flags"] = "not_renting"
+    frame.loc[8:9, "flags"] = "dark"
+    frame.loc[10:11, "flags"] = "not_renting,dark"
+
+    _, key = fieldwork.build_walk(frame, n_top=3, n_control=6, seed=1)
+    controls = set(key.loc[key["group"] == "control", "station_id"])
+    assert controls == {"S003", "S004", "S005"}
+
+
+def test_both_files_carry_the_walk_id():
+    assert fieldwork.SHEET_COLUMNS[0] == "walk"
+    assert fieldwork.KEY_COLUMNS[0] == "walk"
+    assert "flagged" in fieldwork.KEY_COLUMNS
+    assert "flagged" not in fieldwork.SHEET_COLUMNS
+
+    walk_id = "paris-20261122-1800-s1"
+    sheet, key = fieldwork.build_walk(ranked(), n_top=5, n_control=5, seed=1, walk=walk_id)
+    assert list(sheet.columns) == list(fieldwork.SHEET_COLUMNS)
+    assert list(key.columns) == list(fieldwork.KEY_COLUMNS)
+    assert (sheet["walk"] == walk_id).all()
+    assert (key["walk"] == walk_id).all()
+
+
+def test_scoring_refuses_a_key_from_another_walk():
+    sheet_a, _ = fieldwork.build_walk(
+        ranked(), n_top=3, n_control=3, seed=1, walk="paris-20261122-1800-s1",
+    )
+    _, key_b = fieldwork.build_walk(
+        ranked(), n_top=3, n_control=3, seed=1, walk="paris-20261122-1805-s1",
+    )
+    sheet_a["fault_found"] = "1"
+    with pytest.raises(ValueError, match="walk"):
+        fieldwork.score_walk(sheet_a, key_b)
+
+    # Missing required columns and unknown walk_ids are also rejected.
+    with pytest.raises(ValueError, match="walk_id"):
+        fieldwork.score_walk(sheet_a.drop(columns=["walk_id"]), key_b)
+    with pytest.raises(ValueError, match="fault_found"):
+        fieldwork.score_walk(sheet_a.drop(columns=["fault_found"]), key_b)
+
+    bad_id = sheet_a.copy()
+    bad_id["walk"] = "paris-20261122-1805-s1"
+    bad_id.loc[0, "walk_id"] = "W99"
+    with pytest.raises(ValueError, match="W99"):
+        fieldwork.score_walk(bad_id, key_b)
+
+
+def test_scoring_refuses_a_sheet_whose_stations_do_not_match_the_key():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=3, n_control=3, seed=1)
+    sheet["fault_found"] = "1"
+    sheet.loc[0, "station_code"] = "WRONG_STATION"
+    with pytest.raises(ValueError, match="station"):
+        fieldwork.score_walk(sheet, key)
+
+
+def test_scoring_reads_spreadsheet_style_verdicts():
+    sheet, key = fieldwork.build_walk(
+        ranked(), n_top=3, n_control=2, seed=1, walk="paris-20261122-1800-s1",
+    )
+    sheet["fault_found"] = ["1.0", "TRUE", "oui", "no", ""]
+    # Simulate Excel/LibreOffice round-trip with UTF-8 BOM on the header.
+    bom_csv = b"\xef\xbb\xbf" + sheet.to_csv(index=False).encode("utf-8")
+    reloaded_sheet = pd.read_csv(io.BytesIO(bom_csv), encoding="utf-8-sig", dtype=str)
+    reloaded_key = pd.read_csv(
+        io.BytesIO(key.to_csv(index=False).encode("utf-8")),
+        encoding="utf-8-sig",
+        dtype=str,
+    )
+    out = fieldwork.score_walk(reloaded_sheet, reloaded_key)
+    assert out["n_top"] + out["n_control"] == 4
+    expected_by_id = dict(zip(sheet["walk_id"], [1.0, 1.0, 1.0, 0.0, None]))
+    groups = dict(zip(key["walk_id"], key["group"]))
+    top_vals = [v for w, v in expected_by_id.items() if v is not None and groups[w] == "top"]
+    ctrl_vals = [v for w, v in expected_by_id.items() if v is not None and groups[w] == "control"]
+    assert out["n_top"] == len(top_vals)
+    assert out["n_control"] == len(ctrl_vals)
+    assert out["top_hit_rate"] == pytest.approx(sum(top_vals) / len(top_vals))
+    assert out["control_hit_rate"] == pytest.approx(sum(ctrl_vals) / len(ctrl_vals))
+
+
+def test_scoring_counts_a_station_once_however_many_bikes_were_logged():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=1, n_control=0, seed=1)
+    assert sheet["walk_id"].tolist() == ["W01"]
+    two_bikes = pd.concat([sheet, sheet], ignore_index=True)
+    two_bikes["fault_found"] = [1, 0]
+    out = fieldwork.score_walk(two_bikes, key)
+    assert out["n_top"] == 1
+    assert out["top_hit_rate"] == pytest.approx(1.0)
+
+
+def test_scoring_refuses_an_unreadable_verdict():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=2, n_control=2, seed=1)
+    sheet["fault_found"] = ["1", "maybe", "0", ""]
+    with pytest.raises(ValueError, match="maybe"):
+        fieldwork.score_walk(sheet, key)
+
+    sheet["fault_found"] = ["1", "2", "0", ""]
+    with pytest.raises(ValueError, match="'2'"):
+        fieldwork.score_walk(sheet, key)
+
+
+def test_a_short_round_is_topped_up_and_marked():
+    frame = ranked(15)
+    frame["flagged"] = [i < 3 for i in range(15)]
+    _, key = fieldwork.build_walk(frame, n_top=5, n_control=5, seed=1)
+    top = key[key["group"] == "top"]
+    assert len(top) == 5
+    assert int(top["flagged"].sum()) == 3
+    assert set(top.loc[top["flagged"], "station_id"]) == {"S000", "S001", "S002"}
+    assert set(top.loc[~top["flagged"], "station_id"]) == {"S003", "S004"}
+
+    # If the flagged column is absent, build_walk defaults it to False.
+    _, key_no_flag = fieldwork.build_walk(
+        frame.drop(columns=["flagged"]), n_top=5, n_control=5, seed=1,
+    )
+    assert (~key_no_flag["flagged"]).all()
+
+
+def test_scoring_allows_blank_station_code_only_on_extra_bike_rows():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=2, n_control=1, seed=1)
+    sheet["fault_found"] = ["1", "0", "0"]
+
+    # An extra bike row for W01 with a blank station_code passes when W01's
+    # primary row carries the matching station_code.
+    extra = sheet.iloc[[0]].copy()
+    extra["station_code"] = ""
+    extra["fault_found"] = "0"
+    out = fieldwork.score_walk(pd.concat([sheet, extra], ignore_index=True), key)
+    assert out["n_top"] == 2
+    assert out["n_control"] == 1
+
+    # A sole row with a blank station_code is rejected.
+    one_blank = sheet.copy()
+    one_blank.loc[0, "station_code"] = ""
+    with pytest.raises(ValueError, match="station_code"):
+        fieldwork.score_walk(one_blank, key)
+
+    # An all-blank station_code column is rejected.
+    all_blank = sheet.copy()
+    all_blank["station_code"] = ""
+    with pytest.raises(ValueError, match="station_code"):
+        fieldwork.score_walk(all_blank, key)
+
+
+def test_scoring_ignores_colliding_station_id_and_group_columns_in_sheet():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=2, n_control=2, seed=1)
+    groups = dict(zip(key["walk_id"], key["group"]))
+    sheet["fault_found"] = ["1" if groups[w] == "top" else "0" for w in sheet["walk_id"]]
+
+    # An extra `station_id` column on the sheet must not shadow the key's
+    # station_id and skip the station_code check.
+    bad_station = sheet.copy()
+    bad_station["station_id"] = "S999"
+    bad_station.loc[0, "station_code"] = "WRONG_STATION"
+    with pytest.raises(ValueError, match="station"):
+        fieldwork.score_walk(bad_station, key)
+
+    # An extra `group` column on the sheet must not cause a KeyError or override
+    # the key's group assignments.
+    with_group = sheet.copy()
+    with_group["group"] = "control"
+    out = fieldwork.score_walk(with_group, key)
+    assert out["n_top"] == 2
+    assert out["n_control"] == 2
+    assert out["top_hit_rate"] == pytest.approx(1.0)
+    assert out["control_hit_rate"] == pytest.approx(0.0)
+
+
+def test_scoring_matches_float_string_station_codes_from_spreadsheets():
+    frame = ranked(4)
+    frame["station_id"] = ["2012", "6026", "10013", "01001"]
+    sheet, key = fieldwork.build_walk(frame, n_top=2, n_control=2, seed=1)
+    groups = dict(zip(key["walk_id"], key["group"]))
+    sheet["fault_found"] = ["1" if groups[w] == "top" else "0" for w in sheet["walk_id"]]
+    # Spreadsheets frequently export integer station codes as "2012.0" strings,
+    # and the upload page reads CSVs with dtype=str.
+    sheet["station_code"] = [
+        f"{code}.0" if code == "2012" else f" {code}.00 " if code == "6026" else code
+        for code in sheet["station_code"]
+    ]
+    reloaded_sheet = pd.read_csv(
+        io.BytesIO(sheet.to_csv(index=False).encode("utf-8")), dtype=str,
+    )
+    reloaded_key = pd.read_csv(
+        io.BytesIO(key.to_csv(index=False).encode("utf-8")), dtype=str,
+    )
+    out = fieldwork.score_walk(reloaded_sheet, reloaded_key)
+    assert out["n_top"] == 2
+    assert out["n_control"] == 2
+    assert out["top_hit_rate"] == pytest.approx(1.0)
+    assert out["control_hit_rate"] == pytest.approx(0.0)
+    assert fieldwork._norm_id("2012.0") == "2012"
+    assert fieldwork._norm_id("01001") == "01001"
+    assert fieldwork._norm_id("2012.5") == "2012.5"

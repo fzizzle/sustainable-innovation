@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Bec de Baie</title>
+  <path fill="#8FE1C8" d="M5 22l13 7 7-9-1 14q5 2 9-5l2-7q3-10 13-9 11 1 11 13v7q-2 15-16 17l-2 7h-6l2-7q-13 0-20-12Q6 36 5 22z"/>
+  <path fill="#FFB068" d="m57 23 7 5-7 4z"/><circle cx="50" cy="22" r="3" fill="#15171B"/>
+</svg>

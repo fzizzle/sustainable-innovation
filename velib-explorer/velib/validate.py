@@ -12,11 +12,12 @@ Two things the random baseline must get right, or it quietly biases every
 lift_over_random in the detector's favour:
 
 1. It must be scored on the same population the ranked methods compete over.
-   rank_stations drops stations below min_bikes, so evaluate() restricts the
-   labelled population to those rankable stations before computing the
-   baseline -- handing random the full labelled population, including
-   stations the detector could never have picked, lets it draw from a pool
-   with a different disabled rate and inflates every lift.
+   rank_stations drops stations below min_bikes and pushes not-renting stations
+   to the bottom, so evaluate() restricts the labelled population to those
+   renting rankable stations before computing the baseline -- handing random
+   the full labelled population, including stations the detector would never
+   pick, lets it draw from a pool with a different disabled rate and biases
+   every lift.
 2. A null disabled_bikes reading is "unknown", not "zero" -- Velib' publishes
    only nulls, so collapsing null into 0 would label every unmeasured
    station fault-free and manufacture ground truth out of nothing. Unknown
@@ -99,54 +100,43 @@ def baseline_random(labels, k=20, seed=0, trials=200):
     return float(values.mean())
 
 
-def rank_by_gap(combined):
-    """
-    The `gap only` baseline: `combined` (already scored by rank_stations)
-    re-sorted purely by `gap_score`, breaking ties on the raw `gap`.
-
-    gap_score saturates at GAP_SATURATION, producing large tie blocks (on
-    live Lyon data the top-20 boundary can fall inside a block of 15
-    stations tied for 13 slots). The default quicksort is not stable and is
-    not even order-preserving across calls with different input row orders,
-    so precision@20 would depend on tie order alone and would not
-    reproduce. Breaking ties on the raw gap is meaningful in its own right
-    -- a station with 30 dead docks should outrank one with 7 even once
-    both saturate -- and the stable sort makes the result depend only on
-    the data, not on row order.
-    """
-    return combined.sort_values(["gap_score", "gap"], ascending=False,
-                                kind="stable")
-
-
 def evaluate(snapshots, events, rates, k=20, **kwargs):
     """
     Compare the combined detector with each single signal and with random.
 
-    The random baseline is scored on the rankable population -- the station
-    ids rank_stations actually returns -- not on every labelled station.
-    rank_stations drops stations below min_bikes, so the full labelled
-    population includes stations the ranked methods could never have picked;
-    if those excluded stations have a different disabled rate (they do, on
-    live Lyon), handing them to random inflates or deflates every
-    lift_over_random relative to methods that were never allowed to pick them.
+    The random baseline is scored on the renting rankable population -- the
+    renting station ids rank_stations actually returns -- not on every labelled
+    station. rank_stations drops stations below min_bikes and puts not-renting
+    stations last, so the full labelled population includes stations the ranked
+    methods would not pick; if those excluded stations have a different
+    disabled rate (they do, on live Lyon), handing them to random inflates or
+    deflates every lift_over_random relative to methods competing over renting
+    stations.
     """
     labels = label_stations(snapshots)
 
     combined = detect.rank_stations(snapshots, events, rates,
                                     weight_gap=kwargs.pop("weight_gap", 0.5),
                                     **kwargs)
+    gap_only = detect.rank_stations(snapshots, events, rates,
+                                    weight_gap=1.0, **kwargs)
 
-    # The single-signal baselines rank on the raw component columns rather than
-    # on rank_stations(weight_gap=1.0 / 0.0). Those would not isolate anything:
-    # score = blended * suspect_bikes, and suspect_bikes = bikes + gap_positive,
+    # The staleness-only baseline ranks on the raw `staleness` column rather
+    # than on rank_stations(weight_gap=0.0). That would not isolate staleness:
+    # score = staleness * suspect_bikes, and suspect_bikes = bikes + gap_positive,
     # so gap magnitude leaks into the staleness-only ranking (measured
     # corr(gap_positive, suspect_bikes) = 0.27 on live Lyon data). A baseline
     # secretly carrying the other signal inflates itself and compresses the very
     # difference this comparison exists to measure.
-    gap_only = rank_by_gap(combined)
-    stale_only = combined.sort_values("staleness", ascending=False)
+    renting = ~detect._has_flag(combined, "not_renting")
+    stale_only = (combined.assign(_renting=renting)
+                  .sort_values("station_id", ascending=True, kind="stable")
+                  .sort_values(["_renting", "staleness"], ascending=False,
+                               kind="stable")
+                  .drop(columns="_renting"))
 
-    rankable_labels = labels[labels["station_id"].isin(combined["station_id"])]
+    renting_ids = combined.loc[renting, "station_id"]
+    rankable_labels = labels[labels["station_id"].isin(renting_ids)]
     random_precision = baseline_random(rankable_labels, k=k)
     rows = [
         ("combined", precision_at_k(combined, labels, k)),
