@@ -9,6 +9,8 @@ look. So the sheet carries no scores and is shuffled, and the mapping lives in a
 key file that stays shut until the results are typed up.
 """
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -37,12 +39,17 @@ def _strip_bom_columns(frame):
     )
 
 
+_INT_FLOAT_RE = re.compile(r"^([0-9]+)\.0+$")
+
+
 def _norm_id(value):
     if pd.isna(value):
         return ""
     if isinstance(value, (float, np.floating)) and float(value).is_integer():
         return str(int(value))
-    return str(value).strip()
+    text = str(value).strip()
+    match = _INT_FLOAT_RE.match(text)
+    return match.group(1) if match else text
 
 
 def _non_blank_strings(series):

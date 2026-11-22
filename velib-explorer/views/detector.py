@@ -126,11 +126,15 @@ def station_day(station, snaps, events, as_of):
     traced_slots = history.slot_history(traced)
     silence = history.slot_silence(traced_slots, events, station["station_id"])
     seated = silence[silence["p_taken"].notna()].sort_values("minutes")
+    seen_ts = snaps.loc[
+        (snaps["station_id"] == station["station_id"]) & (snaps["ts"] <= as_of), "ts"
+    ]
     return {
         "docks": docks,
         "moves": history.activity(events, station["station_id"], as_of),
         "slots": traced_slots.loc[:, traced_slots.columns >= today],
         "first_poll": traced_slots.columns[0],
+        "held_first_poll": seen_ts.min(),
         "silence": silence,
         "longest": (None if seated.empty else
                     (int(seated["minutes"].iloc[-1]), bool(seated["open_ended"].iloc[-1]))),
@@ -163,7 +167,8 @@ def render_station_summary(station, day, as_of):
     st.markdown(ui.flag_reasons_html(
         ui.flag_reasons(station, weight_gap, confidence, min_persist,
                         day["flagged_since"], day["first_poll"], as_of,
-                        day["longest"], min_docks=None if by_score else min_docks),
+                        day["longest"], min_docks=None if by_score else min_docks,
+                        held_first_poll=day["held_first_poll"]),
         station["tip_color"]), unsafe_allow_html=True)
     st.caption("Its docks over the day are below the map.")
 
@@ -213,8 +218,13 @@ def render_round(round_rows, flagged_df, selected_id, as_of, badge,
     st.markdown(ui.DOCK_KEY_HTML, unsafe_allow_html=True)
     order = ORDERS[0]
     if not flagged_df.empty and len(round_rows) > 2:
-        order = st.segmented_control("Order", ORDERS, default=ORDERS[0],
-                                     key="det_order", label_visibility="collapsed")
+        order_labels = {
+            ORDERS[0]: "Highest suspicion first" if by_score else ORDERS[0],
+            ORDERS[1]: ORDERS[1],
+        }
+        order = st.segmented_control(
+            "Order", ORDERS, default=ORDERS[0], format_func=order_labels.get,
+            key="det_order", label_visibility="collapsed")
         order = order or ORDERS[0]
     walking = order == ORDERS[1]
     ordered = geo.walking_order(round_rows) if walking else round_rows

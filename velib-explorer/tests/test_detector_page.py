@@ -248,3 +248,59 @@ def test_a_long_round_truncates_on_page_but_prints_every_stop(
     ]
     assert len(walking_buttons) == 12
     assert captured_rows == [(14, True)]
+
+
+def test_fault_open_since_collection_start_beyond_trace_window_says_at_least(
+    tmp_path, monkeypatch
+):
+    start = pd.Timestamp("2026-10-01T21:55+02:00").tz_convert("UTC")
+    end = pd.Timestamp("2026-10-04T00:15+02:00").tz_convert("UTC")
+    times = pd.date_range(start, end, freq="5min")
+    rows = []
+    for idx, ts in enumerate(times):
+        rows.append(_snap_row(ts, "OPEN", "Station Open", 48.8630, 2.3500, 20, 10, 4))
+        bounded_free = 10 if idx == 0 else 4  # clean on first poll, then gap 6
+        rows.append(_snap_row(ts, "BOUNDED", "Station Bounded", 48.8640, 2.3510, 20, 10, bounded_free))
+    _write_paris_snapshots(tmp_path, monkeypatch, rows)
+
+    open_app = _run_detector(session_state={"det_station": "OPEN"})
+    open_md = "\n".join(m.value for m in open_app.markdown)
+    assert "since at least 01 Oct" in open_md
+    assert "since 01 Oct 21:55" not in open_md
+
+    bounded_app = _run_detector(session_state={"det_station": "BOUNDED"})
+    bounded_md = "\n".join(m.value for m in bounded_app.markdown)
+    assert "since 01 Oct 22:00" in bounded_md
+    assert "since at least 01 Oct" not in bounded_md
+
+
+def test_analyst_mode_labels_the_order_control_by_suspicion(tmp_path, monkeypatch):
+    now = pd.Timestamp.now(tz="UTC").floor("min")
+    times = [now - timedelta(minutes=m) for m in (3, 2, 1, 0)]
+    rows = [
+        _snap_row(
+            ts, f"S{i}", f"Station {i}",
+            48.860 + i * 0.001, 2.345 + i * 0.001,
+            20, 8, 5, renting=True,  # gap = 7 >= 5 for 4 polls
+        )
+        for ts in times
+        for i in range(1, 4)  # 3 flagged stations -> order control shown
+    ]
+    _write_paris_snapshots(tmp_path, monkeypatch, rows)
+
+    plain_app = _run_detector()
+    assert plain_app.button_group(key="det_order").options == [
+        "Most unaccounted first", "Walking route",
+    ]
+
+    analyst_app = _run_detector(query_params={"det_by_score": "true"})
+    assert analyst_app.toggle(key="det_by_score").value is True
+    assert analyst_app.button_group(key="det_order").options == [
+        "Highest suspicion first", "Walking route",
+    ]
+
+    walking_analyst = _run_detector(
+        query_params={"det_by_score": "true"},
+        session_state={"det_order": "Walking route"},
+    )
+    assert walking_analyst.button_group(key="det_order").value == "Walking route"

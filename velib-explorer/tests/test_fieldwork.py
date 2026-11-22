@@ -315,3 +315,31 @@ def test_scoring_ignores_colliding_station_id_and_group_columns_in_sheet():
     assert out["n_control"] == 2
     assert out["top_hit_rate"] == pytest.approx(1.0)
     assert out["control_hit_rate"] == pytest.approx(0.0)
+
+
+def test_scoring_matches_float_string_station_codes_from_spreadsheets():
+    frame = ranked(4)
+    frame["station_id"] = ["2012", "6026", "10013", "01001"]
+    sheet, key = fieldwork.build_walk(frame, n_top=2, n_control=2, seed=1)
+    groups = dict(zip(key["walk_id"], key["group"]))
+    sheet["fault_found"] = ["1" if groups[w] == "top" else "0" for w in sheet["walk_id"]]
+    # Spreadsheets frequently export integer station codes as "2012.0" strings,
+    # and the upload page reads CSVs with dtype=str.
+    sheet["station_code"] = [
+        f"{code}.0" if code == "2012" else f" {code}.00 " if code == "6026" else code
+        for code in sheet["station_code"]
+    ]
+    reloaded_sheet = pd.read_csv(
+        io.BytesIO(sheet.to_csv(index=False).encode("utf-8")), dtype=str,
+    )
+    reloaded_key = pd.read_csv(
+        io.BytesIO(key.to_csv(index=False).encode("utf-8")), dtype=str,
+    )
+    out = fieldwork.score_walk(reloaded_sheet, reloaded_key)
+    assert out["n_top"] == 2
+    assert out["n_control"] == 2
+    assert out["top_hit_rate"] == pytest.approx(1.0)
+    assert out["control_hit_rate"] == pytest.approx(0.0)
+    assert fieldwork._norm_id("2012.0") == "2012"
+    assert fieldwork._norm_id("01001") == "01001"
+    assert fieldwork._norm_id("2012.5") == "2012.5"

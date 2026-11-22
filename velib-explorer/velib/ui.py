@@ -528,7 +528,7 @@ def live_tooltip_fields(row):
         status, color = "Out of service (station dark)", active.muted
     elif row["is_flagged"]:
         status = f"Flagged: {docks_label(unaccounted)} unaccounted{suspicion}"
-        color = active.fault
+        color = themes.ink(active.fault, active)
     else:
         status, color = f"Not flagged{suspicion}", active.muted
     gap = row["gap"]
@@ -546,7 +546,7 @@ def live_tooltip_fields(row):
         "tip_color": color,
         "tip_free": free,
         "tip_unaccounted": str(unaccounted),
-        "tip_gap_color": active.fault if unaccounted else active.text,
+        "tip_gap_color": themes.ink(active.fault, active) if unaccounted else active.text,
         "tip_over_display": "block" if "negative_gap" in flags else "none",
         "tip_today": today,
         "tip_today_note": today_note,
@@ -628,7 +628,8 @@ def _since_day(began, first_poll=None, now=None):
 
 
 def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=None,
-                 first_poll=None, now=None, longest=None, min_docks=None):
+                 first_poll=None, now=None, longest=None, min_docks=None,
+                 held_first_poll=None):
     """Why the live map did, or did not, flag a station — the rule's own
     arithmetic in plain words, from a certainty_frame row plus the page's
     is_flagged. With `min_docks` the rule is the plain one (at least that many
@@ -701,7 +702,9 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
         docks = spells[0].replace(" since", " unaccounted for since", 1)
         docks = " · ".join([docks, *spells[1:]])
     held_since = station.get("held_since")
-    since = (_since_day(held_since, first_poll, now)
+    since = (_since_day(held_since,
+                        first_poll if held_first_poll is None else held_first_poll,
+                        now)
              if flagged and pd.notna(held_since) else None)
     capacity = int(station["capacity"])
     bikes = int(station["bikes"])
@@ -983,7 +986,7 @@ def station_day_figure(slots, moves, flagged_since=None, bucket_minutes=10,
             xanchor="left", xshift=6,
             text=text, showarrow=False,
             font=dict(family=themes.font_stack(active.body), size=12,
-                      color=active.fault))
+                      color=themes.ink(active.fault, active)))
     lines = dict(gridcolor=active.line, zerolinecolor=active.line,
                  linecolor=active.line)
     fig.update_xaxes(**lines)
