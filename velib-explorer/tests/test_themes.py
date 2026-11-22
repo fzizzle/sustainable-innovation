@@ -1,5 +1,6 @@
 """Every selectable theme must be complete, legible and self-contained."""
 
+import dataclasses
 import re
 import tomllib
 
@@ -164,3 +165,23 @@ def test_captions_are_not_faded_below_the_muted_token():
     css = themes.STYLESHEET
     rule = css[css.index('[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {'):]
     assert "opacity:1 !important" in rule[:rule.index("}")]
+
+
+@pytest.mark.parametrize("theme", ALL, ids=lambda t: t.key)
+def test_signal_text_is_legible_on_every_surface(theme):
+    """Signal colours used as text must meet WCAG AA (4.5:1) on ground and surface."""
+    css = themes.css(theme)
+    for name in ("caution", "note", "fault"):
+        colour = themes.ink(getattr(theme, name), theme)
+        assert re.fullmatch(r"#[0-9A-Fa-f]{6}", colour), name
+        for surface in (theme.ground, theme.surface):
+            assert themes.contrast(colour, surface) >= 4.5, (name, colour, surface)
+        assert f"--{name}-ink: {colour};" in css
+        assert not re.search(rf"(?<![a-z-])color\s*:\s*var\(--{name}\)", css), name
+
+
+def test_ink_returns_passing_colour_unchanged_and_terminates():
+    zinc = themes.THEMES["zinc"]
+    assert themes.ink(zinc.text, zinc) == zinc.text
+    impossible = dataclasses.replace(zinc, text=zinc.ground)
+    assert themes.ink(zinc.caution, impossible) == impossible.text

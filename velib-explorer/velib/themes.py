@@ -177,6 +177,25 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def ink(colour: str, theme) -> str:
+    """A text-legible shade of `colour` on both ground and surface (WCAG AA 4.5:1).
+
+    Returns `colour` unchanged when it already passes; otherwise mixes it
+    towards `theme.text` in steps of 0.05 until both surfaces pass.
+    """
+    surfaces = (theme.ground, theme.surface)
+    if all(contrast(colour, surface) >= 4.5 for surface in surfaces):
+        return colour
+    src, dst = rgb(colour), rgb(theme.text)
+    for step in range(1, 21):
+        t = step * 0.05
+        mixed = "#{:02X}{:02X}{:02X}".format(
+            *(round(a + (b - a) * t) for a, b in zip(src, dst)))
+        if all(contrast(mixed, surface) >= 4.5 for surface in surfaces):
+            return mixed
+    return theme.text
+
+
 # Machado, Oliveira and Fernandes (2009), severity 1.0, applied to linear RGB.
 COLOUR_BLINDNESS = {
     "deuteranopia": ((0.367322, 0.860646, -0.227968),
@@ -286,6 +305,9 @@ def variables_css(theme):
         "line": theme.line, "text": theme.text, "muted": theme.muted,
         "accent": theme.accent, "ok": theme.ok, "caution": theme.caution,
         "fault": theme.fault, "note": theme.note,
+        "caution-ink": ink(theme.caution, theme),
+        "fault-ink": ink(theme.fault, theme),
+        "note-ink": ink(theme.note, theme),
         "display": font_stack(theme.display), "body": font_stack(theme.body),
         "mono": font_stack(theme.mono),
         "display-weight": theme.display_weight,
@@ -365,7 +387,7 @@ h1.vhead-title { font-size:var(--title-size); line-height:1.15; margin:0; paddin
   padding:.55rem 0 .6rem; border-bottom:1px solid var(--line); align-items:baseline; }
 .vround .n { color:var(--muted); font-size:.85rem; }
 .vround .name { font-weight:600; font-size:.95rem; }
-.vround .gap { font-weight:600; font-size:1.1rem; color:var(--fault); text-align:right; }
+.vround .gap { font-weight:600; font-size:1.1rem; color:var(--fault-ink); text-align:right; }
 .vround .name small.leg { display:block; font-weight:400; font-size:.75rem; color:var(--muted); }
 .vround .gap small { display:block; font-weight:400; font-size:.75rem; color:var(--muted); }
 .vround .strip { grid-column:2 / 4; }
@@ -453,12 +475,12 @@ h1.vhead-title { font-size:var(--title-size); line-height:1.15; margin:0; paddin
 i.vmeter-gap { background:var(--caution); }
 i.vmeter-silence { background:var(--note); }
 .vmeter-key { display:flex; gap:1rem; font-size:.78rem; margin-top:.35rem; }
-span.vmeter-gap { color:var(--caution); }
-span.vmeter-silence { color:var(--note); }
+span.vmeter-gap { color:var(--caution-ink); }
+span.vmeter-silence { color:var(--note-ink); }
 
 /* Rules, links, captions, selection. */
 hr, [data-testid="stDivider"] hr { border-color: var(--line); }
-[data-testid="stMarkdownContainer"] a { color:var(--note); text-underline-offset:3px; }
+[data-testid="stMarkdownContainer"] a { color:var(--note-ink); text-underline-offset:3px; }
 /* Streamlit fades captions to 60%, which takes muted text below WCAG AA; the
    muted token is already the lightest legible grey. */
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
