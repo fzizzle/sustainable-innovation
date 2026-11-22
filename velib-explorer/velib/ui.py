@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from velib import config, geo, history, themes
+from velib import config, detect, geo, history, themes
 
 SOURCE_LABELS = {
     "archive2021": "2020-21 archive (lovasoa)",
@@ -637,12 +637,22 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
     title = "Why it is flagged" if flagged else "Why it is not flagged"
     caveat = ("The feed cannot say what is wrong with a flagged dock: a broken "
               "bike, a broken dock, or one not reporting.")
-    if "not_renting" in (station["flags"] or ""):
+    raw_flags = station["flags"]
+    flags = (set(str(raw_flags).split(","))
+             if pd.notna(raw_flags) and raw_flags else set())
+    if "not_renting" in flags:
         return {"title": title, "docks": None, "caveat": caveat, "figures": None,
                 "checks": [
             ("Out of service",
              "The station is not renting, so it is never flagged: its gap is "
              "almost surely dead docks and its silence just emptiness.", False)]}
+    if "dark" in flags:
+        return {"title": title, "docks": None, "caveat": caveat, "figures": None,
+                "checks": [
+            ("Station dark",
+             "The station reports no bikes and no free docks, so every dock is "
+             "unaccounted for. That is the station, not its bikes, so it is not "
+             "on the round. The operator should check it.", False)]}
 
     suspicion = float(station["likelihood"])
     held = int(station["persistence"])
@@ -668,14 +678,14 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
          held >= min_persist),
     ]
     if not plain:
+        cleared = bool(detect.meets(suspicion, confidence))
         checks.insert(2, (
             "Suspicion",
             f"{weight_gap:.0%} × {station['gap_score']:.2f} + {1 - weight_gap:.0%} × "
             f"{station['staleness']:.2f} = {suspicion:.0%}, "
-            + (f"at or above the {confidence:.0%} flag line." if suspicion >= confidence
-               else f"below the {confidence:.0%} flag line."), suspicion >= confidence))
+            + (f"at or above the {confidence:.0%} flag line." if cleared
+               else f"below the {confidence:.0%} flag line."), cleared))
     docks = None
-    since = None
     if flagged and flagged_since:
         began = {}
         for moment in flagged_since.values():
@@ -684,7 +694,9 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
                   for moment, count in sorted(began.items())]
         docks = spells[0].replace(" since", " unaccounted for since", 1)
         docks = " · ".join([docks, *spells[1:]])
-        since = _since_day(min(flagged_since.values()), first_poll, now)
+    held_since = station.get("held_since")
+    since = (_since_day(held_since, first_poll, now)
+             if flagged and pd.notna(held_since) else None)
     capacity = int(station["capacity"])
     bikes = int(station["bikes"])
     figures = {
@@ -699,8 +711,8 @@ def flag_reasons(station, weight_gap, confidence, min_persist, flagged_since=Non
         "confidence": None if confidence is None else float(confidence),
         "min_docks": None if min_docks is None else int(min_docks),
         "held": held, "min_persist": int(min_persist),
-        # "since 10:00" or "since at least 02 Oct": when the oldest flagged dock
-        # went unaccounted, for a flagged station.
+        # "since 10:00" or "since at least 02 Oct": when the station met the
+        # rule (`held_since`), for a flagged station.
         "since": since,
         # (minutes, open_ended) of the longest-seated bike, from slot_silence.
         "longest": longest,
@@ -762,12 +774,7 @@ def flag_reasons_html(why, colour):
 
     held_met = figures["held"] >= figures["min_persist"]
     needs = f'needs {figures["min_persist"]} min'
-    if figures["since"] and held_met:
-        held_line = f'✓ unaccounted {escape(figures["since"])} · {needs}'
-    else:
-        held_line = f'{"✓" if held_met else "✗"} held {figures["held"]} min · {needs}'
-    held_html = (f'<span class="{"vwhy-met" if held_met else "vwhy-unmet"}">'
-                 f'{held_line}</span>')
+    held_class = "vwhy-met" if held_met else "vwhy-unmet"
 
     if figures["min_docks"] is not None:          # the plain rule
         enough = figures["unaccounted"] >= figures["min_docks"]
@@ -775,15 +782,21 @@ def flag_reasons_html(why, colour):
             big, small = figures["since"], f" · {needs}"
         else:
             big, small = f'{figures["held"]} min', f" · {needs}"
+        held_line = f'{"✓" if held_met else "✗"} held {figures["held"]} min · {needs}'
         verdict = card(
             "Unaccounted for", big, small, "",
             f'<span class="{"vwhy-met" if enough else "vwhy-unmet"}">'
             f'{"✓" if enough else "✗"} {figures["unaccounted"]} unaccounted · '
-            f'needs {figures["min_docks"]}</span><br>{held_html}')
+            f'needs {figures["min_docks"]}</span><br>'
+            f'<span class="{held_class}">{held_line}</span>')
     else:                                         # the analysts' suspicion line
         from_gap = figures["weight_gap"] * figures["gap_score"]
         from_silence = (1 - figures["weight_gap"]) * figures["staleness"]
-        cleared = figures["suspicion"] >= figures["confidence"]
+        cleared = detect.meets(figures["suspicion"], figures["confidence"])
+        if figures["since"] and held_met:
+            held_line = f'✓ unaccounted {escape(figures["since"])} · {needs}'
+        else:
+            held_line = f'{"✓" if held_met else "✗"} held {figures["held"]} min · {needs}'
         verdict = card(
             "Suspicion", f"{figures['suspicion']:.0%}",
             f" · flag line {figures['confidence']:.0%}",
@@ -796,7 +809,8 @@ def flag_reasons_html(why, colour):
             f'{from_silence:.0%}</span></div>',
             f'<span class="{"vwhy-met" if cleared else "vwhy-unmet"}">'
             f'{"✓ clears" if cleared else "✗ below"} the {figures["confidence"]:.0%} '
-            f'flag line</span><br>{held_html}')
+            f'flag line</span><br>'
+            f'<span class="{held_class}">{held_line}</span>')
 
     # Under the plain rule the card already says since when; the line is only
     # worth it when the docks went quiet at different times.

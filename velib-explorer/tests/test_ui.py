@@ -420,7 +420,8 @@ def test_neighbouring_flagged_docks_that_began_together_share_one_label():
 
 def _why_row(**over):
     row = {**_tip_row(), "likelihood": 0.81, "gap_score": 0.67, "staleness": 0.95,
-           "idle_minutes": 33.4}
+           "idle_minutes": 33.4,
+           "held_since": pd.Timestamp("2026-10-01T10:00+02:00")}
     row.update(over)
     return pd.Series(row)
 
@@ -713,7 +714,7 @@ def _plain(**over):
     """The rule as the page states it: at least 5 unaccounted docks for 3 min."""
     first = pd.Timestamp("2026-10-02T00:00+02:00")
     flagged_since = {7: first, 8: first, 9: first, 10: first, 11: first}
-    over = {"broken_estimate": 5, "gap": 5, "bikes": 11, **over}
+    over = {"broken_estimate": 5, "gap": 5, "bikes": 11, "held_since": first, **over}
     row = _why_row(**over)
     return ui.flag_reasons(row, weight_gap=1.0, confidence=None, min_persist=3,
                            flagged_since=flagged_since if row["is_flagged"] else None,
@@ -744,6 +745,64 @@ def test_the_plain_rules_card_says_which_condition_failed():
         _plain(is_flagged=False, broken_estimate=3, gap=3, persistence=1), "#56656C")
     assert "✗ 3 unaccounted · needs 5" in html
     assert "✗ held 1 min · needs 3 min" in html
+
+
+def test_since_is_when_the_threshold_was_reached():
+    first = pd.Timestamp("2026-10-02T00:00+02:00")
+    now = pd.Timestamp("2026-10-04T21:10+02:00")
+    held_since = now - pd.Timedelta(minutes=10)
+    why = ui.flag_reasons(
+        _why_row(broken_estimate=5, gap=5, bikes=11, held_since=held_since),
+        weight_gap=1.0, confidence=None, min_persist=3,
+        flagged_since={7: first, 8: held_since, 9: held_since,
+                       10: held_since, 11: held_since},
+        first_poll=first, now=now, min_docks=5)
+    assert why["figures"]["since"] == "since 21:00"
+    assert "since at least" not in why["figures"]["since"]
+    assert "since at least 02 Oct 00:00" in why["docks"]
+    no_since = ui.flag_reasons(
+        _why_row(broken_estimate=5, gap=5, bikes=11, held_since=pd.NaT),
+        weight_gap=1.0, confidence=None, min_persist=3,
+        flagged_since={7: first}, first_poll=first, now=now, min_docks=5)
+    assert no_since["figures"]["since"] is None
+
+
+def test_the_unaccounted_card_does_not_repeat_itself():
+    why = _plain()
+    since = why["figures"]["since"]
+    assert since is not None
+    html = ui.flag_reasons_html(why, "#C7372F")
+    assert html.count(since) == 1
+    assert "✓ held 119 min · needs 3 min" in html
+
+
+def test_a_dark_station_explains_itself():
+    why = ui.flag_reasons(
+        _why_row(flags="dark", is_flagged=False, bikes=0, broken_estimate=16, gap=16),
+        weight_gap=0.5, confidence=0.75, min_persist=3)
+    assert why["title"] == "Why it is not flagged"
+    assert len(why["checks"]) == 1
+    label, text, met = why["checks"][0]
+    assert label == "Station dark"
+    assert "no bikes and no free docks" in text
+    assert met is False
+    both = ui.flag_reasons(
+        _why_row(flags="not_renting,dark", is_flagged=False, bikes=0,
+                 broken_estimate=16, gap=16),
+        weight_gap=0.5, confidence=0.75, min_persist=3)
+    assert [lbl for lbl, _, _ in both["checks"]] == ["Out of service"]
+
+
+def test_suspicion_at_the_line_reads_as_met():
+    why = ui.flag_reasons(
+        _why_row(likelihood=0.5999999999999999, pct=60),
+        weight_gap=0.5, confidence=0.6, min_persist=3)
+    checks = {label: (text, met) for label, text, met in why["checks"]}
+    text, met = checks["Suspicion"]
+    assert met is True
+    assert "at or above" in text
+    html = ui.flag_reasons_html(why, "#F0685C")
+    assert "✓ clears the 60% flag line" in html
 
 
 def _round_rows():
