@@ -55,7 +55,7 @@ There has been no data since 4 Oct. `./run_poller.sh start` does not survive a r
 
 ### A2: Validate on held-out data
 
-Freeze the detector as it is now: `weight_gap = 1`, absolute-gap order, `confidence 0.75`, `K = 3`. Write that down **before** looking at the new data. Then run `python3 -m velib.backtest --save` on Lyon over only the days A1 collected.
+Freeze the detector as it is now: `weight_gap = 1`, absolute-gap order, at least 5 unaccounted docks for 3 polls, dark stations set aside, and scoring by `score_dispatch` beside the top-20 benchmark. Write that down **before** looking at the new data. Then run `python3 -m velib.backtest --save` on Lyon over only the days A1 collected.
 
 - Log mean precision@20, lift per cut-off and units reached. Split them by weekday against weekend and by time of day, because the random baseline runs from 0.28 to 0.66 through the day.
 - Repeat the Task 8 comparison of orderings on the new days as a second confirmation. Do not add new candidates.

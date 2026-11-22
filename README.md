@@ -23,7 +23,9 @@ dock gap = capacity − bikes − free docks
 ```
 
 The feed publishes all three numbers, so the gap is free to compute. In the
-best case, a gap that persists means a mechanic is needed there.
+best case, a gap that persists means a mechanic is needed there. It catches
+bikes and docks the feed has already taken out of service. A broken bike the
+feed still counts as available leaves no gap.
 
 ## Does it work?
 
@@ -32,11 +34,12 @@ does, and Lyon uses the same data standard. So the detector was replayed on
 Lyon at 24 past moments, each time seeing only the data available then, and
 scored against Lyon's own count.
 
-| | Top 20 stations holding a disabled bike | vs random |
-|---|---|---|
-| **Dock gap (the detector)** | **91%** | **2.3×**, ahead of random at 24 of 24 checks |
-| Random stations | 41% | 1.0× |
-| Staleness alone (time since a rental) | 20% | 0.5× |
+| | Share holding a disabled bike | vs random | Stations per round |
+|---|---|---|---|
+| **Dispatched round (≥5 unaccounted docks, 3 polls, not dark)** | **93%** (pooled) | **1.8×**, ahead of random at 24 of 24 checks | 9.5 |
+| Top 20 by dock gap (benchmark) | 91% | 2.3×, ahead of random at 24 of 24 checks | 20 |
+| Random stations | 41% | 1.0× | — |
+| Staleness alone (time since a rental) | 18% | 0.4× | 20 |
 
 ![Detector validation: precision at each of 24 checks over 2–4 Oct, the dock gap far above random](docs/images/validation.png)
 
@@ -118,7 +121,7 @@ To collect fresh data from Paris and Lyon every minute, run:
 ./run_poller.sh start      # status | stop
 ```
 
-The test suite has 361 tests and takes about 15 s:
+The test suite has 442 tests and takes about 18 s:
 
 ```bash
 python3 -m pytest

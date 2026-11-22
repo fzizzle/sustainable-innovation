@@ -247,7 +247,8 @@ interval counts for nothing, and nothing is counted while the collector was off.
 
 Above the map, **Follow latest** keeps the page on the latest poll; switch it off
 and the slider beside it replays any poll collected so far, with everything on
-the page (flags, tooltips, the panel below) recomputed as of that moment.
+the page (flags, tooltips, the panel below) recomputed as of that moment, except
+the rental rates behind staleness, which use every rental collected.
 
 Clicking a station opens a panel under the map with its day so far, one row per
 dock: time runs left to right and each row is coloured by what it held at each
@@ -299,15 +300,19 @@ any moment, so random precision@20 is already ~0.40-0.45. Read the lift over
 random, never the raw precision.
 
 **The dock gap does the work, not the blend, so it is the default.** A rolling
-backtest (`python3 -m velib.backtest`) replays the detector at 12 moments over
-1–4 Oct on Lyon, each using only the data known then. Mean precision@20: dock
-gap alone 0.92 (2.4x random), 50/50 blend 0.69 (1.7x), staleness alone 0.19
-(below random, 0.45x), random 0.41. The gap beat random at every moment and was
-never below the blend. Staleness stays below chance with a ten-times weaker
-prior too, so it is not just thin data. The detector therefore starts with the weight on the dock gap alone; the slider still blends
-staleness back in. The moments are not independent (a bike that stays broken
-counts at several), and Lyon is the only city that can be checked. See
-`../docs/validation-log.md`.
+backtest (`python3 -m velib.backtest --save`) replays the detector at 24 moments
+over 1–4 Oct on Lyon, each using only the data known then. On the dispatched
+round (≥5 unaccounted docks, 3 polls, not dark), 93% of flagged stations held a
+disabled bike (pooled, 1.8× random, 9.5 stations per round, ahead of random at
+24 of 24 checks; 86% mean per check, 2.2× random). On the top-20 benchmark at
+the same 24 moments, mean precision@20 is: dock gap alone 91% (2.3× random),
+weight-0.5 blend 56% (1.4×), staleness alone 18% (below random, 0.4×), random
+41% (1.0×). The gap beat random and the blend at every moment. Staleness stays
+below chance with a ten-times weaker prior too, so it is not just thin data. The
+detector therefore starts with the weight on the dock gap alone; the slider
+still blends staleness back in. The moments are not independent (a bike that
+stays broken counts at several), and Lyon is the only city that can be checked.
+See `../docs/validation-log.md`.
 
 **The round is ordered by the absolute dock gap.** The ranking score is
 `w·max(gap, 0) + (1−w)·staleness·suspect_bikes`, a count of suspect units, so at
@@ -317,9 +322,8 @@ absolute gap reached about 13% more disabled bikes per round, chosen on 1–2 Oc
 and confirmed on 3–4 Oct. The two terms are on their own scales, so the slider
 is a weight between two counts, not a 50/50 mix: at `w = 0.5` staleness
 dominates. Stations that are not renting go after all the renting ones and are
-listed apart from the round: on Lyon they rarely hold a disabled bike. The
-blend figures above were measured with the old score; see
-`../docs/validation-log.md` for both.
+listed apart from the round: on Lyon they rarely hold a disabled bike. Earlier
+blend figures measured with the old score are in `../docs/validation-log.md`.
 
 With the weight on the gap alone, likelihood is the gap score, `gap / 6` capped
 at 1, so the default suspicion threshold of 0.75 flags a station only when at
