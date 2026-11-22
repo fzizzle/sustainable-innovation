@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="velib-explorer/static/brand/docktally-lockup-dark.svg">
+  <img src="velib-explorer/static/brand/docktally-lockup.svg" alt="Docktally" height="64">
+</picture>
+
 # Vélib' maintenance
 
 **Find the broken bikes before the riders do, using nothing but open data.**
@@ -55,6 +60,9 @@ did not work, are in [`docs/validation-log.md`](docs/validation-log.md).
 
 ## What's inside
 
+The app has five pages in two groups. **Operations** is for the people sent out
+today: the detector and rebalancing. **Analysis** is the evidence behind them.
+
 ### 1. Broken bike detector
 
 The live dispatch board, and the page the app opens on. The map shows every
@@ -83,32 +91,32 @@ ten minutes run underneath.
 
 ![A station's day: 33 docks unaccounted all day, with rentals and returns below](docs/images/station-day.png)
 
-### 2. Detector validation
+### 2. Rebalancing
+
+When the network drains or fills up, and which stations need a van at which
+hour.
+
+![Rebalancing: empty and full by hour of day, and the stations that need a van](docs/images/rebalancing.png)
+
+### 3. Detector validation
 
 The backtest above, run live. The page also prepares a **blind field walk** for
 Paris. It mixes top-ranked stations with random controls on one sheet, with no
 scores on it, so whoever walks it cannot tell which stations are "supposed" to
 be broken.
 
-### 3. Historical analysis
+### 4. Historical analysis
 
 How often stations were empty or full in 2020–21 compared with 2026, by hour
 and by day type, with a filter by arrondissement.
 
 ![Historical analysis: empty and full rates by hour, 2020–21 against 2026](docs/images/historical.png)
 
-### 4. Problem stations
+### 5. Problem stations
 
 The stations that are chronically empty or full, on a map and in a table.
 
 ![Problem stations: a heat map of central Paris by share of time empty or full](docs/images/problem-stations.png)
-
-### 5. Rebalancing
-
-When the network drains or fills up, and which stations need a van at which
-hour.
-
-![Rebalancing: empty and full by hour of day, and the stations that need a van](docs/images/rebalancing.png)
 
 ## Try it
 
@@ -177,7 +185,7 @@ Python 3.14 · Streamlit · pandas · pydeck · Plotly · statsmodels · pytest
 | [`velib-data/`](velib-data/) | A copy of the 2020–21 upstream archiver, pointed at the live endpoint |
 | [`docs/validation-log.md`](docs/validation-log.md) | Every detector result, dated and append-only |
 | [`docs/broken-bike-detector-build-log.md`](docs/broken-bike-detector-build-log.md) | Review rulings and open questions from the build |
-| [`docs/superpowers/plans/`](docs/superpowers/plans/) | Specs and plans by date. Next up: the [improvement plan](docs/superpowers/plans/2026-11-05-improvement-plan.md) and the [UI/UX review](docs/superpowers/plans/2026-11-05-ui-ux-review.md) |
+| [`docs/superpowers/plans/`](docs/superpowers/plans/) | Specs and plans by date. Latest: the [2026-11-22 review fixes](docs/superpowers/plans/2026-11-22-review-fixes.md). Next up: the [improvement plan](docs/superpowers/plans/2026-11-05-improvement-plan.md) |
 
 `velib-explorer` is the default branch. Work happens on short-lived `feat/…`,
 `fix/…`, `docs/…` or `data/…` branches and is merged through a pull request.
