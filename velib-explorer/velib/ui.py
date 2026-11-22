@@ -511,15 +511,21 @@ def live_tooltip_fields(row):
     and rentals.rentals_on_day's day_rentals / day_since where it has them).
     Returned as a Series so DataFrame.apply expands it into columns."""
     active = theme()
-    flags = row["flags"] or ""
-    out_of_service = "not_renting" in flags
+    raw_flags = row["flags"]
+    flags = (set(str(raw_flags).split(","))
+             if pd.notna(raw_flags) and raw_flags else set())
+    not_renting = "not_renting" in flags
+    dark = "dark" in flags
+    out_of_service = not_renting or dark
     unaccounted = int(row["broken_estimate"])
     # The suspicion score is shown only to analysts who flag by it; the page
     # leaves pct empty when the plain rule is in force.
     pct = row.get("pct")
     suspicion = "" if pct is None or pd.isna(pct) else f", suspicion {int(pct)}%"
-    if out_of_service:
+    if not_renting:
         status, color = "Out of service (not renting)", active.muted
+    elif dark:
+        status, color = "Out of service (station dark)", active.muted
     elif row["is_flagged"]:
         status = f"Flagged: {docks_label(unaccounted)} unaccounted{suspicion}"
         color = active.fault

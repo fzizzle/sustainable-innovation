@@ -222,6 +222,23 @@ def test_tooltip_for_an_out_of_service_station_drops_the_suspicion_rows():
     assert "unaccounted" in html
 
 
+def test_a_dark_station_reads_as_out_of_service_on_hover():
+    fields = ui.live_tooltip_fields(
+        _tip_row(flags="dark", is_flagged=False, bikes=0, gap=16, broken_estimate=16))
+    assert fields["tip_status"] == "Out of service (station dark)"
+    assert fields["tip_color"] == ui.theme().muted
+    assert fields["tip_signals_display"] == "none"
+
+
+def test_a_closed_dark_station_reads_as_not_renting():
+    fields = ui.live_tooltip_fields(
+        _tip_row(flags="not_renting,dark", is_flagged=False, bikes=0, gap=16,
+                 broken_estimate=16))
+    assert fields["tip_status"] == "Out of service (not renting)"
+    assert fields["tip_color"] == ui.theme().muted
+    assert fields["tip_signals_display"] == "none"
+
+
 def test_tooltip_does_not_invent_free_docks_when_the_feed_over_counts():
     """bikes + free docks > capacity (a negative gap): nothing is unaccounted
     for, and the free-dock figure is what the feed implies, not clamped."""

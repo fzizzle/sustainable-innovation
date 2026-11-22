@@ -96,6 +96,8 @@ def test_the_round_lists_only_held_non_dark_stations(synthetic_paris):
     app = _run_detector()
     markdowns = [block.value for block in app.markdown]
     assert any("2 stations to visit" in text for text in markdowns)
+    round_buttons = [b.label for b in app.button if b.label.startswith("Open ")]
+    assert round_buttons == ["Open Station E", "Open Station A"]
     captions = [cap.value for cap in app.caption]
     assert any("Hollow ring: out of service or dark (2)" in cap for cap in captions)
 
@@ -219,7 +221,7 @@ def test_a_long_round_truncates_on_page_but_prints_every_stop(
     real_round_sheet = ui.round_sheet_html
 
     def spy_sheet(sheet_rows, title, subtitle, legend_note=""):
-        captured_rows.append(len(sheet_rows))
+        captured_rows.append((len(sheet_rows), "leg_m" in sheet_rows.columns))
         return real_round_sheet(sheet_rows, title, subtitle, legend_note)
 
     monkeypatch.setattr(ui, "round_sheet_html", spy_sheet)
@@ -227,7 +229,7 @@ def test_a_long_round_truncates_on_page_but_prints_every_stop(
 
     round_buttons = [b for b in app.button if b.label.startswith("Open Station ")]
     assert len(round_buttons) == 12
-    assert captured_rows == [14]
+    assert captured_rows == [(14, False)]
     assert any(
         "2 more on the printed sheet and in the full ranking below." in cap.value
         for cap in app.caption
@@ -236,3 +238,13 @@ def test_a_long_round_truncates_on_page_but_prints_every_stop(
     method_text = "\n".join(m.value for m in method.markdown)
     assert "dark" in method_text.lower()
     assert "5 minutes" in method_text
+
+    # Switching to walking order computes the walk over the whole round and
+    # still puts all 14 stops on the printed sheet.
+    captured_rows.clear()
+    walking_app = _run_detector(session_state={"det_order": "Walking route"})
+    walking_buttons = [
+        b for b in walking_app.button if b.label.startswith("Open Station ")
+    ]
+    assert len(walking_buttons) == 12
+    assert captured_rows == [(14, True)]
