@@ -53,7 +53,7 @@ def test_each_poll_counts_for_the_time_until_the_next_one():
 def test_a_long_silence_is_capped_not_credited_to_the_state_before_it():
     rows = series("e") + series(".", start=60)
     flagged = rebalance.flag(frame(rows))
-    assert flagged["minutes"].iloc[0] == pytest.approx(rebalance.MAX_POLL_MINUTES)
+    assert flagged["minutes"].iloc[0] == pytest.approx(config.MAX_POLL_MINUTES)
 
 
 def test_a_station_not_renting_is_neither_empty_nor_full():

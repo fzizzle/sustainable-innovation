@@ -49,6 +49,12 @@ def day_start(as_of):
     return midnight.tz_convert("UTC").tz_localize(None) if as_of.tz is None \
         else midnight.tz_convert(as_of.tz)
 
+
+# Polls further apart than this count as a break in collection rather than a
+# continuous observation: rebalancing caps poll duration here, and the detector
+# restarts persistence runs across a break.
+MAX_POLL_MINUTES = 5.0
+
 SOURCES = ("archive2021", "kaggle2025", "live")
 
 UNIFIED_COLUMNS = (

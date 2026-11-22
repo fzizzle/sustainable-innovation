@@ -173,7 +173,7 @@ with st.expander("How this is measured"):
 - Only stations that are installed and renting count. A station out of service
   is a maintenance problem, not a rebalancing one.
 - Each poll stands for the time until the station's next poll, about a minute,
-  capped at {rebalance.MAX_POLL_MINUTES:.0f} minutes so a gap in collection is
+  capped at {config.MAX_POLL_MINUTES:.0f} minutes so a gap in collection is
   not counted as empty or full time. A spell is an unbroken run of polls in one
   state; spells at the start and end of the period are cut short.
 - Rentals and returns are inferred from consecutive polls and are a floor, not

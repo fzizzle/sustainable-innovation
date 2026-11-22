@@ -2,7 +2,7 @@
 Where and when stations run empty or full, and where bikes drain or pile up.
 
 Works on the collector's minute-apart polls. Each poll stands for the time until
-the station's next poll, capped at MAX_POLL_MINUTES so a gap in collection is not
+the station's next poll, capped at config.MAX_POLL_MINUTES so a gap in collection is not
 credited to whatever state the station was in before it. Only renting stations
 count: a station out of service is a maintenance problem, not a rebalancing one.
 
@@ -15,7 +15,6 @@ import pandas as pd
 
 from velib import config, geo
 
-MAX_POLL_MINUTES = 5.0
 POLL_MINUTES = 1.0       # what the last poll of a station stands for
 
 EMPTY = "empty"
@@ -28,7 +27,7 @@ def flag(snapshots):
     out = snapshots.sort_values(["station_id", "ts"]).reset_index(drop=True)
     following = out.groupby("station_id", sort=False)["ts"].shift(-1)
     minutes = (following - out["ts"]).dt.total_seconds() / 60.0
-    out["minutes"] = minutes.fillna(POLL_MINUTES).clip(upper=MAX_POLL_MINUTES)
+    out["minutes"] = minutes.fillna(POLL_MINUTES).clip(upper=config.MAX_POLL_MINUTES)
 
     capacity = out["capacity"].astype("Int32")
     renting = (out["is_installed"].astype(bool) & out["is_renting"].astype(bool)
@@ -157,10 +156,10 @@ def _arrondissements(snapshots):
 def net_flow(events, snapshots):
     """Returns minus rentals per day, by arrondissement (rows, labelled, in
     number order) and hour of day in Paris time (columns). Each hour is averaged over the
-    days on which it was observed. Intervals longer than MAX_POLL_MINUTES are
+    days on which it was observed. Intervals longer than config.MAX_POLL_MINUTES are
     left out: a count spread over a gap cannot be placed in an hour. Negative
     means bikes drain away; positive means they pile up."""
-    usable = events[events["minutes"] <= MAX_POLL_MINUTES]
+    usable = events[events["minutes"] <= config.MAX_POLL_MINUTES]
     if usable.empty:
         return pd.DataFrame()
     area = _arrondissements(snapshots)
