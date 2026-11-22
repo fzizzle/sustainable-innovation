@@ -82,17 +82,21 @@ def summary(flagged, hourly):
 
 def spells(flagged):
     """One row per unbroken run of empty (or full) polls at a station: its state,
-    start and length in minutes. Not renting, or any other state, ends a run. A
-    station both empty and full counts as empty."""
+    start and length in minutes. Not renting, any other state, or a collection
+    break longer than config.MAX_POLL_MINUTES ends a run. A station both empty
+    and full counts as empty."""
     state = pd.Series(np.where(flagged["empty"], EMPTY,
                                np.where(flagged["full"], FULL, "")),
                       index=flagged.index)
-    station = flagged["station_id"]
-    starts = (state != state.shift()) | (station != station.shift())
-    run = starts.cumsum()
     keep = state != ""
     if not keep.any():
         return pd.DataFrame(columns=["station_id", "state", "start", "minutes"])
+    station = flagged["station_id"]
+    previous = flagged.groupby("station_id", sort=False)["ts"].shift(1)
+    gap = (flagged["ts"] - previous).dt.total_seconds() / 60.0
+    starts = ((state != state.shift()) | (station != station.shift())
+              | (gap > config.MAX_POLL_MINUTES))
+    run = starts.cumsum()
     grouped = flagged[keep].groupby(run[keep], sort=False)
     out = pd.DataFrame({
         "station_id": grouped["station_id"].first(),

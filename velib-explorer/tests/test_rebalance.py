@@ -104,6 +104,15 @@ def test_spells_do_not_run_across_stations():
     assert sorted(spells["station_id"]) == ["1", "2"]
 
 
+def test_a_collection_break_ends_a_spell():
+    rows = series("eee", start=0) + series("ee", start=360)
+    spells = rebalance.spells(rebalance.flag(frame(rows)))
+    first_spell = 1 + 1 + config.MAX_POLL_MINUTES
+    assert list(spells["state"]) == [rebalance.EMPTY, rebalance.EMPTY]
+    assert list(spells["minutes"]) == pytest.approx([first_spell, 2.0])
+    assert spells["minutes"].max() < first_spell + 2.0
+
+
 # ------------------------------------------------------------ stations ---- #
 
 def test_station_table_ranks_by_time_empty_or_full():
