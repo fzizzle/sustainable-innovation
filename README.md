@@ -41,12 +41,17 @@ scored against Lyon's own count.
 | Random stations | 41% | 1.0× | — |
 | Staleness alone (time since a rental) | 18% | 0.4× | 20 |
 
+The dispatched row is pooled over all 229 stations on the round against a
+station-weighted random rate of 51% (evening rounds grow to 32–42 stations when
+the base rate is 65–70%); its mean per check is 86% (2.2× random). The other
+rows are 24-check means.
+
 ![Detector validation: precision at each of 24 checks over 2–4 Oct, the dock gap far above random](docs/images/validation.png)
 
 Ordering the round by the size of the gap, rather than by a blended score,
-reaches about **13% more disabled bikes per round**. That choice was made on
-1–2 Oct and confirmed on 3–4 Oct. All results, including the ones that did not
-work, are in [`docs/validation-log.md`](docs/validation-log.md).
+reaches about **13% more disabled bikes per round**. That ordering choice was
+made on 1–2 Oct and confirmed on 3–4 Oct. All results, including the ones that
+did not work, are in [`docs/validation-log.md`](docs/validation-log.md).
 
 ## What's inside
 
@@ -147,6 +152,10 @@ validation city.
 
 - **Four days of data.** The results hold over 1–4 Oct 2026. More data, and a
   test on days nobody has looked at, come next. See the plan below.
+- **The dark-station rule is provisional.** Setting dark stations aside (zero
+  bikes and zero free docks) was chosen on 1–4 Oct — before it, the pooled share
+  was 84% rather than 93%. It is confirmed only once it holds on days collected
+  later (A2).
 - **Paris cannot be scored from the feed.** Lyon stands in for it, and on Lyon
   the gap partly rebuilds the label it is scored against. The blind field walk
   is the independent check.

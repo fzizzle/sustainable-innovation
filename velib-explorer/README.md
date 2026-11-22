@@ -303,8 +303,11 @@ random, never the raw precision.
 backtest (`python3 -m velib.backtest --save`) replays the detector at 24 moments
 over 1–4 Oct on Lyon, each using only the data known then. On the dispatched
 round (≥5 unaccounted docks, 3 polls, not dark), 93% of flagged stations held a
-disabled bike (pooled, 1.8× random, 9.5 stations per round, ahead of random at
-24 of 24 checks; 86% mean per check, 2.2× random). On the top-20 benchmark at
+disabled bike (pooled over 229 stations against a 51% weighted random rate, 1.8×
+random, 9.5 stations per round, ahead of random at 24 of 24 checks; 86% mean per
+check, 2.2× random). Setting dark stations aside was chosen on 1–4 Oct (before
+it, the pooled share was 84%) and is confirmed only once it holds on days
+collected later (A2). On the top-20 benchmark at
 the same 24 moments, mean precision@20 is: dock gap alone 91% (2.3× random),
 weight-0.5 blend 56% (1.4×), staleness alone 18% (below random, 0.4×), random
 41% (1.0×). The gap beat random and the blend at every moment. Staleness stays

@@ -537,7 +537,7 @@ what the detector page described and what the code and backtest measured:
   collection breaks longer than 5 minutes. `detect.gap_runs` now requires
   `gap >= min_docks` on every poll of the run and restarts after any break
   longer than `config.MAX_POLL_MINUTES` (5 min). `detect.rank_stations` marks
-  renting stations with `bikes == 0`, `docks_free == 0` and `capacity > 0` as
+  stations with `bikes == 0`, `docks_free == 0` and `capacity > 0` as
   `dark` and breaks score ties stably by ascending `station_id` rather than
   snapshot row order. `detect.dispatch_round` and `detect.round_candidates` now
   supply one shared round definition to the detector page, the backtest and the
@@ -565,7 +565,7 @@ showed 27 flags where a renting station reported zero bikes and zero free docks
 contrast, zero-bike stations that still reported free docks held a disabled
 bike in 36 of 42 flags.
 
-A renting station with `bikes == 0`, `docks_free == 0` and `capacity > 0` is
+A station with `bikes == 0`, `docks_free == 0` and `capacity > 0` is
 now marked `dark`: it is never flagged for the mechanic's round and is listed
 beside `not_renting` stations as an outage for the operator. Zero-bike stations
 with free docks remain eligible for the round. On Paris at the same 24 checks,
@@ -593,8 +593,9 @@ Requiring `gap >= 5` on all 3 consecutive polls (and restarting on >5-minute
 collection breaks) drops mean round size from 10.8 to 9.5 stations while
 keeping pooled share at 92.6% (1.80× random) and mean per check at 85.5% (2.16×
 random). Pooled lift (1.80×) is lower than mean lift per check (2.16×) because
-rounds grow to 32–42 stations during afternoon peaks when Lyon's random base
-rate is 0.65–0.70 (weighted random base rate 51.3% vs unweighted 40.8%).
+rounds grow to 32–42 stations during late-afternoon and evening peaks (18:00 and
+21:00 Paris time) when Lyon's random base rate is 0.65–0.70 (weighted random base
+rate 51.3% vs unweighted 40.8%).
 
 #### Top-20 methods benchmark (`backtest_cutoffs.parquet`, `k=20`)
 
