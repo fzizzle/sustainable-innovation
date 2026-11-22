@@ -56,26 +56,40 @@ colours = {"gap only": look.fault, "combined": look.note,
 
 # The headline and the tables read the same series, so they agree.
 top = cutoffs["gap only"].mean()
+top_lift = (cutoffs["gap only"] / cutoffs["random"]).mean()
 total_flagged = dispatch["flagged"].sum()
 pooled = dispatch["hits"].sum() / total_flagged if total_flagged > 0 else float("nan")
 expected_hits = (dispatch["flagged"] * dispatch["random"]).sum()
 lift = dispatch["hits"].sum() / expected_hits if expected_hits > 0 else float("nan")
+benchmark_sentence = (
+    f"Ranked by dock gap alone, the top {K} reach {top:.0%} "
+    f"({top_lift:.1f}× random)."
+)
+if pd.isna(pooled) or pd.isna(lift):
+    round_sentence = (
+        f"The round the app sends out flagged no station over "
+        f"{len(dispatch)} checks."
+    )
+else:
+    round_sentence = (
+        f"On the round the app sends out, {pooled:.0%} of the stations on "
+        f"the round held a disabled bike ({lift:.1f}× random), over "
+        f"{len(dispatch)} checks."
+    )
 cutoffs = cutoffs.assign(cutoff=config.local(cutoffs["cutoff"]))
 first, last = cutoffs["cutoff"].min(), cutoffs["cutoff"].max()
 ui.page_header(
     "Detector validation",
     scope=f"Lyon, {len(cutoffs)} checks from {first:%d %b %H:%M} to "
           f"{last:%d %b %H:%M} (Paris time)",
-    lede=(f"On the round the app sends out, {pooled:.0%} of the stations on "
-          f"the round held a disabled bike ({lift:.1f}× random), over "
-          f"{len(dispatch)} checks. Ranked by dock gap alone, the top {K} "
-          f"reach {top:.0%}."))
+    lede=f"{round_sentence} {benchmark_sentence}")
 
 st.caption(
     "Each check replays the detector at a past moment using only the data known "
-    "then, ranks the stations, and counts how many of the top "
-    f"{K} held a disabled bike according to Lyon's feed. Vélib' does not publish "
-    "that count, so Paris cannot be scored this way.")
+    "then, and counts how many of the stations it would send a mechanic to held "
+    f"a disabled bike according to Lyon's feed. The top {K} by dock gap is "
+    "scored the same way, as a benchmark. Vélib' does not publish that count, "
+    "so Paris cannot be scored this way.")
 
 st.subheader("The round as dispatched")
 non_empty = dispatch[dispatch["flagged"] > 0]
@@ -202,14 +216,29 @@ st.caption(
 @st.cache_data(show_spinner=False)
 def paris_ranking(mtime):
     snaps, events, rates = ui.load_snapshot_data("paris", mtime)
-    return detect.rank_stations(snaps, events, rates, weight_gap=1.0)
+    if snaps.empty:
+        return pd.DataFrame(columns=list(detect.CERTAINTY_COLUMNS) + ["flagged"]), None
+    as_of = pd.Timestamp(snaps["ts"].max())
+    cf = detect.certainty_frame(
+        snaps, events, rates,
+        weight_gap=1.0, persist_gap=detect.DEFAULT_MIN_DOCKS,
+    )
+    cf["flagged"] = detect.flagged(
+        cf, detect.DEFAULT_MIN_PERSIST, min_docks=detect.DEFAULT_MIN_DOCKS,
+    )
+    ordered = (
+        detect.round_candidates(cf)
+        .sort_values("flagged", ascending=False, kind="stable")
+        .reset_index(drop=True)
+    )
+    return ordered, as_of
 
 
 if "paris" not in ui.snapshot_cities():
     st.info("No Paris snapshots on disk.")
 else:
-    ranked = paris_ranking(ui.snapshot_mtime("paris"))
-    st.markdown(ui.freshness_badge_html(*ui.freshness(ui.latest_poll("paris")))
+    ranked, as_of = paris_ranking(ui.snapshot_mtime("paris"))
+    st.markdown(ui.freshness_badge_html(*ui.freshness(as_of))
                 + ' <span class="vhead-scope">Paris ranking used for the sheet</span>',
                 unsafe_allow_html=True)
     pack = st.columns(3)
@@ -217,34 +246,58 @@ else:
     n_control = pack[1].number_input("Random stations", 3, 30, 10, key="walk_control")
     seed = pack[2].number_input("Seed", 0, 9999, 1, key="walk_seed",
                                 help="Change it to draw different random stations.")
-    sheet, key = fieldwork.build_walk(ranked, n_top=int(n_top),
-                                      n_control=int(n_control), seed=int(seed))
+    walk_id = (
+        f"paris-{config.local(as_of):%Y%m%d-%H%M}-s{int(seed)}"
+        if as_of is not None else ""
+    )
+    sheet, key = fieldwork.build_walk(
+        ranked, n_top=int(n_top), n_control=int(n_control),
+        seed=int(seed), walk=walk_id,
+    )
     if sheet.empty:
         st.info("No ranked stations.")
     else:
         buttons = st.columns(2)
         buttons[0].download_button("Download the field sheet",
                                    sheet.to_csv(index=False).encode(),
-                                   file_name="field-sheet-paris.csv", mime="text/csv")
+                                   file_name=f"field-sheet-{walk_id}.csv",
+                                   mime="text/csv")
         buttons[1].download_button("Download the key",
                                    key.to_csv(index=False).encode(),
-                                   file_name="field-key-paris.csv", mime="text/csv")
+                                   file_name=f"field-key-{walk_id}.csv",
+                                   mime="text/csv")
         st.dataframe(sheet, width="stretch", hide_index=True, height=280)
-        uploaded = st.file_uploader("Completed field sheet (CSV), to score the walk",
-                                    type="csv")
-        if uploaded is not None:
-            outcome = fieldwork.score_walk(pd.read_csv(uploaded), key)
-            diff = outcome["difference"]
-            st.dataframe(pd.DataFrame({
-                "Group": ["Ranked stations", "Random stations"],
-                "Visited": [outcome["n_top"], outcome["n_control"]],
-                "Share with a fault": [100 * outcome["top_hit_rate"],
-                                       100 * outcome["control_hit_rate"]]}),
-                hide_index=True, column_config={
-                    "Share with a fault": st.column_config.NumberColumn(format="%.0f%%")})
-            if pd.isna(diff):
-                st.warning("Too few stations were visited in one group to compare.")
-            elif diff <= 0:
-                st.error(f"The ranking did no better than random ({diff:+.0%}).")
+        uploads = st.columns(2)
+        uploaded_sheet = uploads[0].file_uploader(
+            "Completed field sheet (CSV)", type="csv",
+        )
+        uploaded_key = uploads[1].file_uploader(
+            "Its key (CSV)", type="csv",
+        )
+        st.caption(
+            "Score against the key you downloaded with this sheet. "
+            "A key built now would come from a different poll."
+        )
+        if uploaded_sheet is not None and uploaded_key is not None:
+            try:
+                outcome = fieldwork.score_walk(
+                    pd.read_csv(uploaded_sheet, encoding="utf-8-sig", dtype=str),
+                    pd.read_csv(uploaded_key, encoding="utf-8-sig", dtype=str),
+                )
+            except ValueError as err:
+                st.error(str(err))
             else:
-                st.success(f"Ranked stations had a fault {diff:+.0%} more often.")
+                diff = outcome["difference"]
+                st.dataframe(pd.DataFrame({
+                    "Group": ["Ranked stations", "Random stations"],
+                    "Visited": [outcome["n_top"], outcome["n_control"]],
+                    "Share with a fault": [100 * outcome["top_hit_rate"],
+                                           100 * outcome["control_hit_rate"]]}),
+                    hide_index=True, column_config={
+                        "Share with a fault": st.column_config.NumberColumn(format="%.0f%%")})
+                if pd.isna(diff):
+                    st.warning("Too few stations were visited in one group to compare.")
+                elif diff <= 0:
+                    st.error(f"The ranking did no better than random ({diff:+.0%}).")
+                else:
+                    st.success(f"Ranked stations had a fault {diff:+.0%} more often.")
