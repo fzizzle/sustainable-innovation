@@ -42,13 +42,14 @@ if CITY not in ui.snapshot_cities():
 with st.sidebar:
     st.subheader("Flagging rule")
     min_docks = st.number_input(
-        "Flag a station with at least … unaccounted docks", 1, 30, 5, 1,
+        "Flag a station with at least … unaccounted docks", 1, 30,
+        detect.DEFAULT_MIN_DOCKS, 1,
         key="det_docks", bind="query-params",
         help="Docks counted in the station's capacity but reported neither as "
              "holding a rentable bike nor as free.")
     min_persist = st.number_input(
-        "… held for at least (minutes)", 1, 60, 3, 1, key="det_persist",
-        bind="query-params",
+        "… held for at least (minutes)", 1, 60, detect.DEFAULT_MIN_PERSIST, 1,
+        key="det_persist", bind="query-params",
         help="The feed is polled about once a minute. A gap must last this many "
              "polls in a row, so a rebalancing van or a one-poll error does not "
              "count.")
@@ -198,25 +199,28 @@ def render_station_chart(station, day):
                 "nothing.")
 
 
-def render_round(shown, flagged_df, selected_id, as_of, badge):
+def render_round(round_rows, flagged_df, selected_id, as_of, badge,
+                 is_replay=False):
     """The round: a key to the strips, then one clickable row per station."""
     if flagged_df.empty:
         st.subheader("Closest to the flag rule")
         st.caption("Nothing is flagged. These renting stations have the most "
-                   "unaccounted docks.")
+                   "unaccounted docks." if not by_score else
+                   "Nothing is flagged. These renting stations have the highest "
+                   "suspicion.")
     else:
         st.subheader("Round")
     st.markdown(ui.DOCK_KEY_HTML, unsafe_allow_html=True)
     order = ORDERS[0]
-    if not flagged_df.empty and len(shown) > 2:
+    if not flagged_df.empty and len(round_rows) > 2:
         order = st.segmented_control("Order", ORDERS, default=ORDERS[0],
                                      key="det_order", label_visibility="collapsed")
         order = order or ORDERS[0]
     walking = order == ORDERS[1]
-    if walking:
-        shown = geo.walking_order(shown)
+    ordered = geo.walking_order(round_rows) if walking else round_rows
+    page_rows = ordered.head(ROUND_LENGTH)
     with st.container(key="round_list", gap=None):
-        for n, row in enumerate(shown.itertuples(), start=1):
+        for n, row in enumerate(page_rows.itertuples(), start=1):
             with st.container(key=f"round_row_{n}", gap=None):
                 st.markdown(
                     '<ol class="vround">'
@@ -226,19 +230,24 @@ def render_round(shown, flagged_df, selected_id, as_of, badge):
                 st.button(f"Open {row.station_name}", key=f"round_open_{row.station_id}",
                           on_click=select, args=(row.station_id,))
     if len(flagged_df) > ROUND_LENGTH:
-        st.caption(f"{len(flagged_df) - ROUND_LENGTH} more in the full ranking below.")
+        st.caption(f"{len(flagged_df) - ROUND_LENGTH} more on the printed sheet "
+                   "and in the full ranking below.")
     if not flagged_df.empty:
-        when = f"{config.local(as_of):%d %b %H:%M}"
+        local_as_of = config.local(as_of)
+        when = f"{local_as_of:%d %b %H:%M}"
+        sheet_title = (f"Round, replay of the poll of {when} (Paris time)"
+                       if is_replay else f"Round, poll of {when} (Paris time)")
         st.download_button(
             "Round sheet, to print or send",
             ui.round_sheet_html(
-                shown, f"Round, poll of {when} (Paris time)",
+                ordered, sheet_title,
                 f"{rule_text}. {badge[1]}. "
                 + ("In walking order, nearest station next." if walking else
+                   "Highest suspicion first." if by_score else
                    "Most unaccounted docks first."),
                 "The feed cannot say what is wrong with a flagged dock: a broken "
                 "bike, a broken dock, or one not reporting.").encode(),
-            file_name=f"round-{as_of:%Y%m%d-%H%M}.html", mime="text/html",
+            file_name=f"round-{local_as_of:%Y%m%d-%H%M}.html", mime="text/html",
             icon=":material/print:",
             help="A page with one line per station and boxes to tick. Open it "
                  "and print, or send it on.")
@@ -251,13 +260,16 @@ def render():
         st.info("No Paris snapshots on disk.")
         return
     times = sorted(snaps["ts"].unique())
-    badge = ui.freshness(times[-1])
     # The header sits above the time control but depends on the poll it picks,
     # so it is filled in afterwards.
     header = st.container()
     as_of = pd.Timestamp(time_control(times))
-    cf = detect.certainty_frame(snaps, events, rates, weight_gap=weight_gap,
-                                as_of=as_of)
+    is_replay = as_of != pd.Timestamp(times[-1])
+    badge = ui.freshness(as_of)
+    local_as_of = config.local(as_of)
+    cf = detect.certainty_frame(
+        snaps, events, rates, weight_gap=weight_gap, as_of=as_of,
+        persist_gap=1 if by_score else int(min_docks))
     cf = cf.dropna(subset=["lat", "lon"]).copy()
     if cf.empty:
         header.info("Nothing to show at this poll.")
@@ -269,19 +281,23 @@ def render():
               .set_index("station_id")[["mechanical", "ebike", "docks_free"]])
     cf = cf.join(latest, on="station_id")
 
-    out_of_service = cf["flags"].fillna("").str.contains("not_renting")
-    flagged = (detect.flagged(cf, min_persist, confidence=confidence) if by_score
-               else detect.flagged(cf, min_persist, min_docks=min_docks))
+    out_of_service = detect.is_out_of_service(cf)
+    flag_args = ({"confidence": confidence} if by_score
+                 else {"min_docks": min_docks})
+    flagged_df = detect.dispatch_round(cf, min_persist, **flag_args)
+    flagged = cf["station_id"].isin(set(flagged_df["station_id"]))
     cf["is_flagged"] = flagged
-    flagged_df = cf[flagged].sort_values(["broken_estimate", "likelihood"],
-                                         ascending=False)
+    flagged_df = flagged_df.assign(is_flagged=True)
+    candidates = detect.round_candidates(cf, by_score)
     flagged_docks = int(flagged_df["broken_estimate"].sum())
 
+    poll_phrase = (f"replaying the poll of {local_as_of:%d %b %H:%M}"
+                   if is_replay else f"poll of {local_as_of:%d %b %H:%M}")
     with header:
         ui.page_header(
             "Broken bike detector",
             scope=f"Paris central area, {len(cf)} stations, "
-                  f"poll of {config.local(as_of):%d %b %H:%M} (Paris time)",
+                  f"{poll_phrase} (Paris time)",
             badge=badge,
             lede=(f"{len(flagged_df)} stations to visit, with "
                   f"{flagged_docks} unaccounted docks between them."
@@ -295,8 +311,8 @@ def render():
     look = ui.theme()
     # Flagged: red with a dark ring (a cue that is not colour), sized by
     # unaccounted docks, with the count written on it. Renting and not flagged:
-    # small grey. Out of service: a hollow ring. The open station: a thick
-    # blue ring.
+    # small grey. Out of service or dark: a hollow ring. The open station: a
+    # thick blue ring.
     cf[["r", "g", "b", "a"]] = ui.rgba(look.muted, 150)
     cf[["lr", "lg", "lb", "la"]] = ui.rgba(look.surface, 255)
     cf["lw"] = 1.5
@@ -356,32 +372,30 @@ def render():
                         on_select=on_map_select, selection_mode="single-object")
         st.caption(f"Red with a dark ring: flagged, sized by unaccounted docks (the "
                    f"number on it). Grey: renting, not flagged. Hollow ring: out of "
-                   f"service ({int(out_of_service.sum())}). Click a station, here "
-                   f"or in the round, to open it.")
+                   f"service or dark ({int(out_of_service.sum())}). Click a station, "
+                   f"here or in the round, to open it.")
     with round_col:
         if station is not None:
             render_station_summary(station, day, as_of)
         else:
-            shown = (flagged_df if not flagged_df.empty else
-                     cf[~out_of_service].sort_values(
-                         ["broken_estimate", "likelihood"], ascending=False))
-            render_round(shown.head(ROUND_LENGTH), flagged_df, selected_id,
-                         as_of, badge)
+            round_rows = flagged_df if not flagged_df.empty else candidates
+            render_round(round_rows, flagged_df, selected_id, as_of, badge,
+                         is_replay=is_replay)
 
     if station is not None:
         render_station_chart(station, day)
 
     with st.expander("Full ranking"):
-        ranked = detect.rank_stations(snaps[snaps["ts"] <= as_of],
-                                      events[events["t_end"] <= as_of], rates,
-                                      weight_gap=weight_gap)
-        closed = ranked["flags"].fillna("").str.contains("not_renting")
-        table = ranked[~closed][["station_name", "bikes", "capacity", "gap",
-                                 "idle_minutes", "staleness", "score", "flags"]]
+        table = candidates[[
+            "station_name", "bikes", "capacity", "gap", "persistence",
+            "is_flagged", "idle_minutes", "staleness", "score", "flags",
+        ]]
         st.dataframe(
             table.rename(columns={
                 "station_name": "Station", "bikes": "Bikes", "capacity": "Docks",
-                "gap": "Unaccounted", "idle_minutes": "Minutes since a rental",
+                "gap": "Unaccounted", "persistence": "Held (min)",
+                "is_flagged": "Flagged",
+                "idle_minutes": "Minutes since a rental",
                 "staleness": "Staleness", "score": "Score", "flags": "Notes"}),
             width="stretch", hide_index=True, height=420,
             column_config={
@@ -389,16 +403,22 @@ def render():
                 "Staleness": st.column_config.NumberColumn(format="%.2f"),
                 "Score": st.column_config.NumberColumn(format="%.1f")})
         st.download_button("Download the ranking (CSV)",
-                           ranked[~closed].to_csv(index=False).encode(),
-                           file_name=f"ranking-{as_of:%Y%m%d-%H%M}.csv",
+                           table.to_csv(index=False).encode(),
+                           file_name=f"ranking-{local_as_of:%Y%m%d-%H%M}.csv",
                            mime="text/csv")
-        if closed.any():
-            st.markdown(f"**Out of service ({int(closed.sum())})**")
-            st.caption("Not renting, so not on the round. A gap here is the "
-                       "operator's to explain.")
-            st.dataframe(ranked[closed][["station_name", "capacity", "gap"]].rename(
-                columns={"station_name": "Station", "capacity": "Docks",
-                         "gap": "Unaccounted"}), width="stretch", hide_index=True)
+        if out_of_service.any():
+            outages = cf[out_of_service]
+            not_renting = outages["flags"].fillna("").str.contains(
+                r"(?:^|,)not_renting(?:,|$)", regex=True)
+            outage_table = outages[["station_name", "capacity", "gap"]].assign(
+                Reason=not_renting.map({True: "not renting", False: "dark"})
+            ).rename(columns={
+                "station_name": "Station", "capacity": "Docks",
+                "gap": "Unaccounted"})
+            st.markdown(f"**Out of service or dark ({len(outages)})**")
+            st.caption("Not renting, or reporting no bikes and no free docks, so "
+                       "not on the round. A gap here is the operator's to explain.")
+            st.dataframe(outage_table, width="stretch", hide_index=True)
 
 
 render()
@@ -416,13 +436,16 @@ with st.expander("Method"):
         "[doi:10.1016/j.omega.2015.12.001](https://doi.org/10.1016/j.omega.2015.12.001).\n\n"
         "**The flagging rule.** A station is flagged when it is renting and at "
         "least the set number of docks have been unaccounted for, for the set "
-        "number of minutes (polls) in a row.\n\n"
+        "number of minutes (polls) in a row; a break in collection of more than "
+        "5 minutes restarts the count. Stations reporting no bikes and no free "
+        "docks (dark stations) are treated as station outages rather than broken "
+        "bikes and are kept off the round.\n\n"
         "**Suspicion (analysts).** $L = w \\cdot \\min(\\text{gap}/6, 1) + (1-w) \\cdot s$. "
         "Under *Advanced*, a station can be flagged when $L$ reaches a flag line "
         "instead of by the dock count.\n\n"
         "**Round order.** By unaccounted docks, or as a walk: from the worst "
         "station, always on to the nearest one not yet visited. Out-of-service "
-        "stations are listed separately.\n\n"
+        "and dark stations are listed separately.\n\n"
         "$L$ is a relative index, not a probability. Paris publishes no "
         "disabled-bike counts, so the method is tested on Lyon: see "
         "Detector validation.")
