@@ -7,12 +7,13 @@ from velib import backtest, detect, feeds, rentals
 T0 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
 
 
-def snap(offset_min, station, docks, disabled, is_renting=True):
+def snap(offset_min, station, docks, disabled, is_renting=True, bikes=7,
+         capacity=20):
     ts = pd.Timestamp(T0 + timedelta(minutes=offset_min))
     return {
         "ts": ts, "city": "lyon", "station_id": station,
         "station_name": f"S{station}", "lat": 45.7, "lon": 4.8,
-        "capacity": 20, "mechanical": 7, "ebike": 0, "bikes": 7,
+        "capacity": capacity, "mechanical": bikes, "ebike": 0, "bikes": bikes,
         "docks_free": docks, "disabled_bikes": disabled, "disabled_docks": 0,
         "is_installed": True, "is_renting": is_renting, "is_returning": True,
         "last_reported": ts,
@@ -84,9 +85,67 @@ def test_the_report_is_saved_where_the_page_reads_it(tmp_path):
     paths = backtest.save_report(snaps, events, tmp_path, freq="30min",
                                  sweep_freq="30min", warmup=pd.Timedelta(0),
                                  weights=(0.0, 1.0), k=1)
-    assert set(paths) == {"cutoffs", "orderings", "sweep"}
+    assert set(paths) == {"cutoffs", "orderings", "sweep", "dispatch"}
+    assert paths["dispatch"].name == "backtest_dispatch.parquet"
     for path in paths.values():
         assert path.parent == tmp_path and not pd.read_parquet(path).empty
+
+
+def test_dispatch_scores_the_flagged_round_only():
+    rows = []
+    for m in (0, 1, 2):
+        # Held gap 6 for 3 polls, disabled -> on the dispatched round and a hit.
+        rows.append(snap(m, "held", docks=7, disabled=3))
+        # Gap 6 only on the last poll -> persistence 1 < 3, not dispatched.
+        rows.append(snap(m, "brief", docks=7 if m == 2 else 13, disabled=0))
+        # Renting dark station (0 bikes, 0 free docks) -> set aside, not in round.
+        rows.append(snap(m, "dark", docks=0, disabled=0, bikes=0))
+    snaps = pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+    events = rentals.infer_events(snaps)
+
+    out = backtest.score_dispatch(
+        snaps, events, [pd.Timestamp(T0 + timedelta(minutes=2))])
+    assert list(out.columns) == list(backtest.DISPATCH_COLUMNS)
+    assert len(out) == 1
+    row = out.iloc[0]
+    assert row["flagged"] == 1
+    assert row["hits"] == 1
+    assert row["units"] == 3
+    assert row["dark"] == 1
+    assert row["random"] == 0.5
+
+
+def test_dispatch_excludes_closed_dark_stations_from_dark_count():
+    rows = []
+    for m in (0, 1, 2):
+        rows.append(snap(m, "open", docks=13, disabled=0))
+        rows.append(snap(m, "dark_renting", docks=0, disabled=0, bikes=0,
+                         is_renting=True))
+        rows.append(snap(m, "dark_closed", docks=0, disabled=0, bikes=0,
+                         is_renting=False))
+    snaps = pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+    events = rentals.infer_events(snaps)
+
+    out = backtest.score_dispatch(
+        snaps, events, [pd.Timestamp(T0 + timedelta(minutes=2))])
+    assert out["dark"].iloc[0] == 1
+
+
+def test_dispatch_cannot_see_after_its_cutoff():
+    rows = []
+    for m in range(6):
+        rows.append(snap(m, "broken", docks=7, disabled=3))
+        rows.append(snap(m, "late", docks=7 if m >= 3 else 13,
+                         disabled=2 if m >= 3 else 0))
+    snaps = pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+    events = rentals.infer_events(snaps)
+    cutoffs = [pd.Timestamp(T0 + timedelta(minutes=m)) for m in (2, 5)]
+
+    out = backtest.score_dispatch(snaps, events, cutoffs)
+    assert out["random"].tolist() == [0.5, 1.0]
+    assert out["flagged"].tolist() == [1, 2]
+    assert out["hits"].tolist() == [1, 2]
+    assert out["units"].tolist() == [3, 5]
 
 
 def test_alternative_orderings_keep_closed_stations_last():

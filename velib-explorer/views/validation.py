@@ -30,14 +30,16 @@ st.set_page_config(page_title="Detector validation", layout="wide")
 ui.apply_theme()
 
 
+REPORT_TABLES = ("cutoffs", "orderings", "sweep", "dispatch")
+
+
 @st.cache_data(show_spinner=False)
 def load_report(mtime):
     return {name: pd.read_parquet(config.DATA_DIR / f"backtest_{name}.parquet")
-            for name in ("cutoffs", "orderings", "sweep")}
+            for name in REPORT_TABLES}
 
 
-paths = [config.DATA_DIR / f"backtest_{name}.parquet"
-         for name in ("cutoffs", "orderings", "sweep")]
+paths = [config.DATA_DIR / f"backtest_{name}.parquet" for name in REPORT_TABLES]
 if not all(path.is_file() for path in paths):
     ui.page_header("Detector validation")
     st.info("No backtest report yet. From `velib-explorer/`, run "
@@ -45,23 +47,29 @@ if not all(path.is_file() for path in paths):
     st.stop()
 
 report = load_report(max(path.stat().st_mtime for path in paths))
-cutoffs, orderings, sweep = report["cutoffs"], report["orderings"], report["sweep"]
+cutoffs, orderings, sweep, dispatch = (
+    report["cutoffs"], report["orderings"], report["sweep"], report["dispatch"]
+)
 look = ui.theme()
 colours = {"gap only": look.fault, "combined": look.note,
            "staleness only": look.caution, "random": look.past}
 
-# The headline and the methods table read the same series, so they agree.
-precision = cutoffs["gap only"].mean()
-random = cutoffs["random"].mean()
+# The headline and the tables read the same series, so they agree.
+top = cutoffs["gap only"].mean()
+total_flagged = dispatch["flagged"].sum()
+pooled = dispatch["hits"].sum() / total_flagged if total_flagged > 0 else float("nan")
+expected_hits = (dispatch["flagged"] * dispatch["random"]).sum()
+lift = dispatch["hits"].sum() / expected_hits if expected_hits > 0 else float("nan")
 cutoffs = cutoffs.assign(cutoff=config.local(cutoffs["cutoff"]))
 first, last = cutoffs["cutoff"].min(), cutoffs["cutoff"].max()
 ui.page_header(
     "Detector validation",
     scope=f"Lyon, {len(cutoffs)} checks from {first:%d %b %H:%M} to "
           f"{last:%d %b %H:%M} (Paris time)",
-    lede=(f"Ranked by its dock gap, the detector finds a disabled bike at "
-          f"{precision:.0%} of its top {K} stations, against {random:.0%} for "
-          "stations picked at random."))
+    lede=(f"On the round the app sends out, {pooled:.0%} of the stations on "
+          f"the round held a disabled bike ({lift:.1f}× random), over "
+          f"{len(dispatch)} checks. Ranked by dock gap alone, the top {K} "
+          f"reach {top:.0%}."))
 
 st.caption(
     "Each check replays the detector at a past moment using only the data known "
@@ -69,7 +77,37 @@ st.caption(
     f"{K} held a disabled bike according to Lyon's feed. Vélib' does not publish "
     "that count, so Paris cannot be scored this way.")
 
-st.subheader("Precision at each check")
+st.subheader("The round as dispatched")
+non_empty = dispatch[dispatch["flagged"] > 0]
+mean_per_check = (
+    (non_empty["hits"] / non_empty["flagged"]).mean()
+    if not non_empty.empty else float("nan")
+)
+dispatched = pd.DataFrame([{
+    "Checks": len(dispatch),
+    "Stations per round (mean)": dispatch["flagged"].mean(),
+    "Share with a disabled bike (pooled)": 100 * pooled,
+    "Mean per check": 100 * mean_per_check,
+    "Times random": lift,
+    "Bikes reached per round": dispatch["units"].mean(),
+    "Dark stations set aside per check": dispatch["dark"].mean(),
+}])
+st.dataframe(dispatched, width="stretch", hide_index=True, column_config={
+    "Checks": st.column_config.NumberColumn(format="%d"),
+    "Stations per round (mean)": st.column_config.NumberColumn(format="%.1f"),
+    "Share with a disabled bike (pooled)": st.column_config.NumberColumn(format="%.1f%%"),
+    "Mean per check": st.column_config.NumberColumn(format="%.1f%%"),
+    "Times random": st.column_config.NumberColumn(format="%.2f×"),
+    "Bikes reached per round": st.column_config.NumberColumn(format="%.1f"),
+    "Dark stations set aside per check": st.column_config.NumberColumn(format="%.1f"),
+})
+st.caption(
+    f"The rule: at least {detect.DEFAULT_MIN_DOCKS} unaccounted docks for "
+    f"{detect.DEFAULT_MIN_PERSIST} polls, renting, and not dark. Rounds are "
+    "small at night, so one check can swing a lot; the pooled share weighs "
+    "every station once.")
+
+st.subheader(f"Top {K} by dock gap, at each check (benchmark)")
 fig = go.Figure()
 for column, label in METHODS.items():
     fig.add_trace(go.Scatter(
@@ -118,9 +156,7 @@ with left:
                 format="%.1f", help=f"Disabled bikes at the top {K} stations, "
                                     "averaged over the checks.")})
     st.caption("Ordering by unaccounted docks reaches the most disabled bikes. It "
-               "was chosen on 1–2 Oct and confirmed on 3–4 Oct. Each ordering is "
-               "its own backtest run, so its precision differs a little from the "
-               "table above.")
+               "was chosen on 1–2 Oct and confirmed on 3–4 Oct.")
 with right:
     st.subheader("Weight on the dock gap")
     mean = sweep.groupby("weight_gap")[["precision", "random"]].mean().reset_index()
@@ -147,6 +183,9 @@ with st.expander("Limits of this test"):
         "- **The gap and the label overlap.** Part of Lyon's dock gap is the "
         "disabled bikes themselves, so on Lyon the gap partly reconstructs what "
         "it is scored against (the two agree exactly at about 63% of stations).\n"
+        "- **Dark stations were set aside after looking at 1–4 Oct.** None of "
+        "the 27 dark flags held a disabled bike. The rule is confirmed only "
+        "once it holds on days collected later.\n"
         "- **Four days of data**, 1–4 Oct 2026.\n\n"
         "The full record, including earlier readings and corrections, is in "
         "`docs/validation-log.md`.")
