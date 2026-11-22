@@ -8,14 +8,15 @@ from velib import detect, feeds, rentals, validate
 T0 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
 
 
-def snap(offset_min, station, bikes=7, docks=13, capacity=20, disabled=0):
+def snap(offset_min, station, bikes=7, docks=13, capacity=20, disabled=0,
+         is_renting=True):
     ts = T0 + timedelta(minutes=offset_min)
     return {
         "ts": pd.Timestamp(ts), "city": "lyon", "station_id": station,
         "station_name": f"S{station}", "lat": 45.7, "lon": 4.8,
         "capacity": capacity, "mechanical": bikes, "ebike": 0, "bikes": bikes,
         "docks_free": docks, "disabled_bikes": disabled, "disabled_docks": 0,
-        "is_installed": True, "is_renting": True, "is_returning": True,
+        "is_installed": True, "is_renting": is_renting, "is_returning": True,
         "last_reported": pd.Timestamp(ts),
     }
 
@@ -146,37 +147,77 @@ def test_evaluate_scores_random_baseline_only_on_rankable_stations():
     assert random_row["precision_at_k"] != pytest.approx(0.8)
 
 
-def test_gap_only_ranking_is_reproducible_across_tied_gap_scores():
+def test_gap_only_equals_the_current_ordering():
     """
-    gap_score saturates at GAP_SATURATION (6), so several stations with
-    different raw gaps can tie on gap_score alone. The ranking must be
-    identical every time -- both across repeated calls and regardless of
-    the order the input rows happen to arrive in -- not dependent on
-    whatever order an unstable sort or the input row order produces.
+    `gap only` in evaluate() must equal `rank_stations(..., weight_gap=1.0)`,
+    regardless of what `weight_gap` is passed to evaluate() and regardless of
+    input row order. Previously `rank_by_gap(combined)` inherited the blended
+    order's ties and ignored `not_renting`.
     """
     rows = []
-    # All four gaps saturate gap_score at 1.0 (gap >= GAP_SATURATION = 6),
-    # but the raw gaps differ, so the tie-break must still order them.
     for m in range(0, 31, 10):
-        rows.append(snap(m, "g9", bikes=7, docks=4, capacity=20))   # gap=9
-        rows.append(snap(m, "g8", bikes=7, docks=5, capacity=20))   # gap=8
-        rows.append(snap(m, "g7", bikes=7, docks=6, capacity=20))   # gap=7
-        rows.append(snap(m, "g6", bikes=7, docks=7, capacity=20))   # gap=6
+        # `a` and `b` tie on gap=4; `b` has much higher staleness so the
+        # blended ranking (weight_gap=0.5) puts `b` ahead of `a`, whereas
+        # rank_stations(weight_gap=1.0) breaks ties by station_id (`a` first).
+        rows.append(snap(m, "a", bikes=7, docks=9, capacity=20, disabled=2))
+        rows.append(snap(m, "b", bikes=7, docks=9, capacity=20, disabled=0))
+        # `c` has a larger gap=10, but is not renting so it must stay last.
+        rows.append(snap(m, "c", bikes=7, docks=3, capacity=20, disabled=0,
+                         is_renting=False))
     snaps = frame(rows)
     events = rentals.infer_events(snaps)
-    rates = {(s, 8): 6.0 for s in ("g9", "g8", "g7", "g6")}
-    combined = detect.rank_stations(snaps, events, rates)
+    rates = {("a", 8): 0.0, ("b", 8): 12.0, ("c", 8): 0.0}
+    labels = validate.label_stations(snaps)
 
-    first = validate.rank_by_gap(combined)["station_id"].tolist()
-    second = validate.rank_by_gap(combined)["station_id"].tolist()
-    assert first == second == ["g9", "g8", "g7", "g6"]
+    current = detect.rank_stations(snaps, events, rates, weight_gap=1.0)
+    expected = validate.precision_at_k(current, labels, k=1)
+    assert expected == pytest.approx(1.0)
 
-    # Reordering the rows the ranking is built from must not change the result.
+    for weight in (0.5, 1.0):
+        table = validate.evaluate(snaps, events, rates, k=1, weight_gap=weight)
+        gap_only = table.loc[table["method"] == "gap only", "precision_at_k"].iloc[0]
+        assert gap_only == pytest.approx(expected)
+
+    # Reversing input row order must reproduce the same `gap only` precision.
     shuffled = frame(list(reversed(rows)))
     shuffled_events = rentals.infer_events(shuffled)
-    shuffled_combined = detect.rank_stations(shuffled, shuffled_events, rates)
-    reordered = validate.rank_by_gap(shuffled_combined)["station_id"].tolist()
-    assert reordered == first
+    shuffled_table = validate.evaluate(shuffled, shuffled_events, rates,
+                                       k=1, weight_gap=0.5)
+    shuffled_gap = shuffled_table.loc[
+        shuffled_table["method"] == "gap only", "precision_at_k"].iloc[0]
+    assert shuffled_gap == pytest.approx(expected)
+
+
+def test_staleness_only_never_ranks_a_closed_station_first():
+    rows = []
+    for m in range(0, 31, 10):
+        rows.append(snap(m, "open_a", bikes=7, docks=13, disabled=2))
+        rows.append(snap(m, "open_b", bikes=7, docks=13, disabled=2))
+        rows.append(snap(m, "closed", bikes=7, docks=13, disabled=0,
+                         is_renting=False))
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+    # `closed` has by far the highest demand rate, hence the highest staleness.
+    rates = {("open_a", 8): 1.0, ("open_b", 8): 0.5, ("closed", 8): 20.0}
+
+    table = validate.evaluate(snaps, events, rates, k=2)
+    stale = table.loc[table["method"] == "staleness only", "precision_at_k"].iloc[0]
+    assert stale == pytest.approx(1.0)
+
+
+def test_random_baseline_excludes_closed_stations():
+    rows = []
+    for m in (0, 10, 20):
+        rows.append(snap(m, "open_faulty", bikes=7, docks=10, disabled=2))
+        rows.append(snap(m, "open_clean", bikes=7, docks=13, disabled=0))
+        rows.append(snap(m, "closed_faulty", bikes=7, docks=10, disabled=2,
+                         is_renting=False))
+    snaps = frame(rows)
+    events = rentals.infer_events(snaps)
+
+    table = validate.evaluate(snaps, events, {}, k=2)
+    random_row = table.loc[table["method"] == "random", "precision_at_k"].iloc[0]
+    assert random_row == pytest.approx(0.5)
 
 
 def test_evaluate_lift_is_relative_to_the_random_row():

@@ -46,8 +46,11 @@ CURRENT_ORDERING = "Unaccounted docks (current)"
 
 def _by(column_of):
     def order(ranked):
-        return (ranked.assign(_key=column_of(ranked))
-                .sort_values("_key", ascending=False, kind="stable"))
+        return (ranked.assign(_renting=~detect._has_flag(ranked, "not_renting"),
+                              _key=column_of(ranked))
+                .sort_values("station_id", ascending=True, kind="stable")
+                .sort_values(["_renting", "_key"], ascending=False, kind="stable")
+                .drop(columns=["_renting", "_key"]))
     return order
 
 

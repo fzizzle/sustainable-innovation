@@ -2,19 +2,19 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from velib import backtest, feeds, rentals
+from velib import backtest, detect, feeds, rentals
 
 T0 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
 
 
-def snap(offset_min, station, docks, disabled):
+def snap(offset_min, station, docks, disabled, is_renting=True):
     ts = pd.Timestamp(T0 + timedelta(minutes=offset_min))
     return {
         "ts": ts, "city": "lyon", "station_id": station,
         "station_name": f"S{station}", "lat": 45.7, "lon": 4.8,
         "capacity": 20, "mechanical": 7, "ebike": 0, "bikes": 7,
         "docks_free": docks, "disabled_bikes": disabled, "disabled_docks": 0,
-        "is_installed": True, "is_renting": True, "is_returning": True,
+        "is_installed": True, "is_renting": is_renting, "is_returning": True,
         "last_reported": ts,
     }
 
@@ -87,3 +87,23 @@ def test_the_report_is_saved_where_the_page_reads_it(tmp_path):
     assert set(paths) == {"cutoffs", "orderings", "sweep"}
     for path in paths.values():
         assert path.parent == tmp_path and not pd.read_parquet(path).empty
+
+
+def test_alternative_orderings_keep_closed_stations_last():
+    rows = []
+    for m in (0, 10, 20):
+        # Renting stations have small gaps; the closed station has a huge gap
+        # so every naive score puts it first unless renting is respected.
+        rows.append(snap(m, "open_a", docks=12, disabled=1))
+        rows.append(snap(m, "open_b", docks=11, disabled=1))
+        rows.append(snap(m, "closed", docks=1, disabled=0, is_renting=False))
+    snaps = pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+    events = rentals.infer_events(snaps)
+    ranked = detect.rank_stations(snaps, events, {}, weight_gap=1.0)
+
+    for name, order in backtest.ORDERINGS.items():
+        ordered = order(ranked)
+        assert ordered["station_id"].iloc[-1] == "closed", (
+            f"{name} did not keep the closed station last: "
+            f"{ordered['station_id'].tolist()}"
+        )
