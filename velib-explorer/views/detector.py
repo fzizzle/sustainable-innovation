@@ -30,7 +30,7 @@ ORDERS = ("Most unaccounted first", "Walking route")
 # How far back a dock's silence is traced. The chart shows the selected day.
 SILENCE_WINDOW_DAYS = 3
 
-st.set_page_config(page_title="Broken bike detector", layout="wide")
+st.set_page_config(page_title="Broken bike detector", page_icon=ui.PAGE_ICON, layout="wide")
 ui.apply_theme()
 
 if CITY not in ui.snapshot_cities():

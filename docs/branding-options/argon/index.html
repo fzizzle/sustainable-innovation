@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Branding Options Gallery — Argon (SUSI Bike Sharing Evolution)</title>
+  <style>
+    :root {
+      --ground: #E8ECEB;
+      --surface: #FFFFFF;
+      --raised: #DCE2E1;
+      --line: #C5CDCF;
+      --text: #1C2B33;
+      --muted: #56656C;
+      --ok: #3C8D4E;
+      --note: #2F74B5;
+      --caution: #B07A0E;
+      --fault: #C7372F;
+      --dark-ground: #0C0D0F;
+      --dark-surface: #15171B;
+      --dark-line: #272B32;
+      --dark-text: #ECEEF0;
+      --dark-muted: #8D939D;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 2.5rem 1.5rem 4rem;
+      font-family: system-ui, -apple-system, 'IBM Plex Sans', 'Segoe UI', Roboto, sans-serif;
+      background: var(--ground);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+    }
+
+    header.masthead {
+      border-bottom: 2px solid var(--line);
+      padding-bottom: 1.25rem;
+      margin-bottom: 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+    }
+
+    header.masthead h1 {
+      margin: 0;
+      font-size: clamp(1.65rem, 2.8vw, 2.35rem);
+      letter-spacing: -0.02em;
+    }
+
+    header.masthead .scope {
+      font-family: ui-monospace, 'IBM Plex Mono', 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      color: var(--muted);
+      background: var(--surface);
+      padding: 0.3rem 0.7rem;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+    }
+
+    .lede {
+      max-width: 78ch;
+      margin: 0 0 2rem;
+      font-size: 1.02rem;
+      color: var(--text);
+    }
+
+    .lede code {
+      font-family: ui-monospace, 'IBM Plex Mono', monospace;
+      background: var(--surface);
+      padding: 0.15rem 0.4rem;
+      border-radius: 3px;
+      border: 1px solid var(--line);
+      font-size: 0.9em;
+    }
+
+    /* Quick comparison strip at 32px favicon size */
+    .favicon-bar {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 2.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.25rem;
+    }
+
+    .favicon-bar-title {
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .favicon-strip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .favicon-tray {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      padding: 0.5rem 0.9rem;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+    }
+
+    .favicon-tray.light {
+      background: #E8ECEB;
+      color: #1C2B33;
+    }
+
+    .favicon-tray.dark {
+      background: #0C0D0F;
+      border-color: #272B32;
+      color: #ECEEF0;
+    }
+
+    .favicon-tray span.tray-label {
+      font-family: ui-monospace, 'IBM Plex Mono', monospace;
+      font-size: 0.75rem;
+      font-weight: 600;
+      opacity: 0.75;
+      margin-right: 0.25rem;
+    }
+
+    .favicon-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    /* Option cards */
+    .options-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 2rem;
+    }
+
+    .option-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(28, 43, 51, 0.04);
+    }
+
+    .option-card.recommended {
+      border: 2px solid var(--fault);
+    }
+
+    .option-header {
+      padding: 1.15rem 1.5rem;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.5rem 1.5rem;
+      background: #F7F9F9;
+    }
+
+    .option-title-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.65rem;
+    }
+
+    .option-num {
+      font-family: ui-monospace, 'IBM Plex Mono', monospace;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .option-name {
+      font-size: 1.45rem;
+      font-weight: 800;
+      margin: 0;
+    }
+
+    .option-direction {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 0.18rem 0.55rem;
+      border-radius: 4px;
+      background: var(--raised);
+      color: var(--text);
+    }
+
+    .badge-top-pick {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 0.2rem 0.6rem;
+      border-radius: 4px;
+      background: var(--fault);
+      color: #FFFFFF;
+    }
+
+    .option-tagline {
+      margin: 0;
+      font-style: italic;
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+
+    .option-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      border-bottom: 1px solid var(--line);
+    }
+
+    @media (max-width: 960px) {
+      .option-body {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Visual stage: Light & Dark side-by-side at 240px and 32px */
+    .stage-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-right: 1px solid var(--line);
+    }
+
+    @media (max-width: 600px) {
+      .stage-pair {
+        grid-template-columns: 1fr;
+        border-right: none;
+      }
+    }
+
+    .stage {
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.15rem;
+    }
+
+    .stage.light {
+      background: #E8ECEB;
+      color: #1C2B33;
+      border-right: 1px solid var(--line);
+    }
+
+    .stage.dark {
+      background: #0C0D0F;
+      color: #ECEEF0;
+    }
+
+    .stage-label {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: ui-monospace, 'IBM Plex Mono', monospace;
+      font-size: 0.76rem;
+      font-weight: 600;
+      opacity: 0.75;
+    }
+
+    .stage-240 {
+      width: 240px;
+      height: 240px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .stage-240 img {
+      width: 240px;
+      height: 240px;
+      display: block;
+    }
+
+    .stage-favicon-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      font-family: ui-monospace, 'IBM Plex Mono', monospace;
+      font-size: 0.78rem;
+    }
+
+    .stage.light .stage-favicon-row {
+      background: #FFFFFF;
+      border: 1px solid #C5CDCF;
+    }
+
+    .stage.dark .stage-favicon-row {
+      background: #15171B;
+      border: 1px solid #272B32;
+    }
+
+    .browser-tab-mock {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .browser-tab-mock img.fav-32 {
+      width: 32px;
+      height: 32px;
+      display: block;
+    }
+
+    /* Specs column */
+    .option-specs {
+      padding: 1.35rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .spec-block h4 {
+      margin: 0 0 0.3rem;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .spec-block p {
+      margin: 0;
+      font-size: 0.92rem;
+    }
+
+    .weakness-box {
+      background: #FDF6F5;
+      border: 1px solid #E9C6C3;
+      border-left: 3px solid var(--fault);
+      padding: 0.65rem 0.85rem;
+      border-radius: 4px;
+    }
+
+    .weakness-box h4 {
+      color: var(--fault);
+    }
+
+    .swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: 0.35rem;
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-family: ui-monospace, 'IBM Plex Mono', monospace;
+      font-size: 0.76rem;
+      padding: 0.2rem 0.48rem;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: #F9FAFA;
+    }
+
+    .swatch i {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      display: inline-block;
+      border: 1px solid rgba(0,0,0,0.18);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="masthead">
+      <h1>Project Name &amp; Logo Options — Argon</h1>
+      <span class="scope">SUSI · Bike Sharing Evolution · Autumn 2026</span>
+    </header>
+
+    <p class="lede">
+      Five distinct directions for the open-data maintenance and analysis app that infers broken Paris bikes and docks from
+      <code>dock gap = capacity − bikes − free docks</code>, dispatches a mechanic's morning round and rebalancing vans, and validates
+      precision on Lyon (93% vs 41% random across 24 checks). All palettes come from <code>velib-explorer/velib/themes.py</code>.
+    </p>
+
+    <!-- 32px Favicon Comparison Strip across Light & Dark -->
+    <section class="favicon-bar" aria-label="32px favicon comparison">
+      <div class="favicon-bar-title">32 × 32 px Favicon Legibility Check</div>
+      <div class="favicon-strip-group">
+        <div class="favicon-tray light">
+          <span class="tray-label">LIGHT</span>
+          <span class="favicon-item"><img src="option-1.svg" width="32" height="32" alt="DockGap 32px"> 1. DockGap</span>
+          <span class="favicon-item"><img src="option-2.svg" width="32" height="32" alt="La Tournée 32px"> 2. La Tournée</span>
+          <span class="favicon-item"><img src="option-3.svg" width="32" height="32" alt="Fantôme 32px"> 3. Fantôme</span>
+          <span class="favicon-item"><img src="option-4.svg" width="32" height="32" alt="Alibi 32px"> 4. Alibi</span>
+          <span class="favicon-item"><img src="option-5.svg" width="32" height="32" alt="C-B-F 32px"> 5. C−B−F</span>
+        </div>
+        <div class="favicon-tray dark">
+          <span class="tray-label">DARK</span>
+          <span class="favicon-item"><img src="option-1-dark.svg" width="32" height="32" alt="DockGap dark 32px"> 1</span>
+          <span class="favicon-item"><img src="option-2-dark.svg" width="32" height="32" alt="La Tournée dark 32px"> 2</span>
+          <span class="favicon-item"><img src="option-3-dark.svg" width="32" height="32" alt="Fantôme dark 32px"> 3</span>
+          <span class="favicon-item"><img src="option-4-dark.svg" width="32" height="32" alt="Alibi dark 32px"> 4</span>
+          <span class="favicon-item"><img src="option-5-dark.svg" width="32" height="32" alt="C-B-F dark 32px"> 5</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="options-grid">
+
+      <!-- OPTION 1: DOCKGAP -->
+      <article class="option-card recommended">
+        <div class="option-header">
+          <div class="option-title-group">
+            <span class="option-num">OPTION 01</span>
+            <h2 class="option-name">DockGap</h2>
+            <span class="option-direction">Literal / Technical</span>
+            <span class="badge-top-pick">Top Pick</span>
+          </div>
+          <p class="option-tagline">“Find the broken bikes before the riders do, from capacity − bikes − free.”</p>
+        </div>
+        <div class="option-body">
+          <div class="stage-pair">
+            <div class="stage light">
+              <div class="stage-label"><span>LIGHT · ZINC THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-1.svg" width="240" height="240" alt="DockGap light 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-1.svg" alt="DockGap 32px"><span>DockGap · Morning Round</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+            <div class="stage dark">
+              <div class="stage-label"><span>DARK · GRAPHITE THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-1-dark.svg" width="240" height="240" alt="DockGap dark 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-1-dark.svg" alt="DockGap dark 32px"><span>DockGap · Morning Round</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+          </div>
+          <div class="option-specs">
+            <div class="spec-block">
+              <h4>Idea behind name &amp; mark</h4>
+              <p>Names the exact arithmetic invariant computed every 60 seconds. The mark elevates the app's own <code>.vstrip</code> dock row into an icon: mechanical green (<code>m</code>), electric blue (<code>e</code>), hollow free dock (<code>f</code>), and two <strong>135° red-hatched unaccounted docks</strong> (<code>u</code>) dropped into an anomaly bracket (<code>Δ ≥ 5 · 3 MIN</code>).</p>
+            </div>
+            <div class="spec-block">
+              <h4>Colours (Zinc &amp; Graphite palettes)</h4>
+              <div class="swatches">
+                <span class="swatch"><i style="background:#1C2B33"></i>#1C2B33</span>
+                <span class="swatch"><i style="background:#3C8D4E"></i>#3C8D4E</span>
+                <span class="swatch"><i style="background:#2F74B5"></i>#2F74B5</span>
+                <span class="swatch"><i style="background:#C7372F"></i>#C7372F</span>
+                <span class="swatch"><i style="background:#4FD08A"></i>#4FD08A</span>
+                <span class="swatch"><i style="background:#7DB9FF"></i>#7DB9FF</span>
+                <span class="swatch"><i style="background:#F0685C"></i>#F0685C</span>
+              </div>
+            </div>
+            <div class="spec-block weakness-box">
+              <h4>One honest weakness</h4>
+              <p>Focusing the name on <em>dock gap</em> highlights the broken-bike detector so strongly that the van rebalancing page and the 2020–21 vs 2026 historical empty/full analysis feel secondary.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- OPTION 2: LA TOURNÉE -->
+      <article class="option-card">
+        <div class="option-header">
+          <div class="option-title-group">
+            <span class="option-num">OPTION 02</span>
+            <h2 class="option-name">La Tournée</h2>
+            <span class="option-direction">Parisian / French</span>
+          </div>
+          <p class="option-tagline">“La tournée du matin pour les stations en panne — the morning mechanic's round across central Paris.”</p>
+        </div>
+        <div class="option-body">
+          <div class="stage-pair">
+            <div class="stage light">
+              <div class="stage-label"><span>LIGHT · PAPIER THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-2.svg" width="240" height="240" alt="La Tournée light 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-2.svg" alt="La Tournée 32px"><span>La Tournée · Paris 1ᵉʳ–11ᵉ</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+            <div class="stage dark">
+              <div class="stage-label"><span>DARK · NOCTURNE THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-2-dark.svg" width="240" height="240" alt="La Tournée dark 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-2-dark.svg" alt="La Tournée dark 32px"><span>La Tournée · Paris 1ᵉʳ–11ᵉ</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+          </div>
+          <div class="option-specs">
+            <div class="spec-block">
+              <h4>Idea behind name &amp; mark</h4>
+              <p>In French depot and workshop slang, <em>la tournée</em> is both the mechanic's morning repair walk and the rebalancing van's station circuit. The mark redraws Paris's arrondissement escargot spiral over the Seine as a walking-route polyline culminating in the detector's map marker: a hatched red circle inside a dark outer ring.</p>
+            </div>
+            <div class="spec-block">
+              <h4>Colours (Papier &amp; Nocturne palettes)</h4>
+              <div class="swatches">
+                <span class="swatch"><i style="background:#FBF9F4"></i>#FBF9F4</span>
+                <span class="swatch"><i style="background:#1C1B18"></i>#1C1B18</span>
+                <span class="swatch"><i style="background:#0F6B50"></i>#0F6B50</span>
+                <span class="swatch"><i style="background:#C4432B"></i>#C4432B</span>
+                <span class="swatch"><i style="background:#141C1A"></i>#141C1A</span>
+                <span class="swatch"><i style="background:#40E0A0"></i>#40E0A0</span>
+                <span class="swatch"><i style="background:#F2614F"></i>#F2614F</span>
+              </div>
+            </div>
+            <div class="spec-block weakness-box">
+              <h4>One honest weakness</h4>
+              <p>Non-French speakers may drop the accent (<em>La Tournee</em>) or mistake it for a leisure cycling tour app, and the Paris spiral underplays that validation happens on Lyon.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- OPTION 3: FANTÔME -->
+      <article class="option-card">
+        <div class="option-header">
+          <div class="option-title-group">
+            <span class="option-num">OPTION 03</span>
+            <h2 class="option-name">Fantôme</h2>
+            <span class="option-direction">Playful / Depot Mascot</span>
+          </div>
+          <p class="option-tagline">“Chasing the ghost bikes hiding in the public feed.”</p>
+        </div>
+        <div class="option-body">
+          <div class="stage-pair">
+            <div class="stage light">
+              <div class="stage-label"><span>LIGHT · ZINC + SIGNAL</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-3.svg" width="240" height="240" alt="Fantôme light 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-3.svg" alt="Fantôme 32px"><span>Fantôme · Ghost Bike Radar</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+            <div class="stage dark">
+              <div class="stage-label"><span>DARK · SIGNAL THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-3-dark.svg" width="240" height="240" alt="Fantôme dark 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-3-dark.svg" alt="Fantôme dark 32px"><span>Fantôme · Ghost Bike Radar</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+          </div>
+          <div class="option-specs">
+            <div class="spec-block">
+              <h4>Idea behind name &amp; mark</h4>
+              <p>An unaccounted dock holds a bike or slot that has vanished from the feed without leaving the station — a <em>vélo fantôme</em>. The mark fuses a ghost silhouette (with five dock-slot notches at its hem) and a bicycle whose wheels form the ghost's eyes: one healthy green wheel, and one dashed red-hatched fault wheel with a 15mm wrench jaw at its hub.</p>
+            </div>
+            <div class="spec-block">
+              <h4>Colours (Signal &amp; Zinc palettes)</h4>
+              <div class="swatches">
+                <span class="swatch"><i style="background:#191918"></i>#191918</span>
+                <span class="swatch"><i style="background:#F3F1E7"></i>#F3F1E7</span>
+                <span class="swatch"><i style="background:#FFD21F"></i>#FFD21F</span>
+                <span class="swatch"><i style="background:#FF5240"></i>#FF5240</span>
+                <span class="swatch"><i style="background:#5FD37A"></i>#5FD37A</span>
+                <span class="swatch"><i style="background:#1C2B33"></i>#1C2B33</span>
+              </div>
+            </div>
+            <div class="spec-block weakness-box">
+              <h4>One honest weakness</h4>
+              <p>In urban cycling culture, “ghost bike” can also refer to white roadside memorial bicycles, and a mascot badge can feel slightly too whimsical beside statsmodels backtests.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- OPTION 4: ALIBI -->
+      <article class="option-card">
+        <div class="option-header">
+          <div class="option-title-group">
+            <span class="option-num">OPTION 04</span>
+            <h2 class="option-name">Alibi</h2>
+            <span class="option-direction">Data-Detective / Forensic</span>
+          </div>
+          <p class="option-tagline">“Every dock accounted for — or flagged when its story doesn't add up.”</p>
+        </div>
+        <div class="option-body">
+          <div class="stage-pair">
+            <div class="stage light">
+              <div class="stage-label"><span>LIGHT · ZINC THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-4.svg" width="240" height="240" alt="Alibi light 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-4.svg" alt="Alibi 32px"><span>Alibi · GBFS Forensics</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+            <div class="stage dark">
+              <div class="stage-label"><span>DARK · NOCTURNE THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-4-dark.svg" width="240" height="240" alt="Alibi dark 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-4-dark.svg" alt="Alibi dark 32px"><span>Alibi · GBFS Forensics</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+          </div>
+          <div class="option-specs">
+            <div class="spec-block">
+              <h4>Idea behind name &amp; mark</h4>
+              <p>Every dock at a station has an alibi: either it holds a working bike or it stands free. When five or more docks do neither for 3 consecutive 60-second polls, the station's alibi collapses. The mark places a forensic loupe/reticle over a dock strip to expose the 135° red-hatched gap and three 60-second poll dots.</p>
+            </div>
+            <div class="spec-block">
+              <h4>Colours (Nocturne &amp; Zinc palettes)</h4>
+              <div class="swatches">
+                <span class="swatch"><i style="background:#141C1A"></i>#141C1A</span>
+                <span class="swatch"><i style="background:#40E0A0"></i>#40E0A0</span>
+                <span class="swatch"><i style="background:#F2614F"></i>#F2614F</span>
+                <span class="swatch"><i style="background:#6FB4FF"></i>#6FB4FF</span>
+                <span class="swatch"><i style="background:#1C2B33"></i>#1C2B33</span>
+                <span class="swatch"><i style="background:#C7372F"></i>#C7372F</span>
+              </div>
+            </div>
+            <div class="spec-block weakness-box">
+              <h4>One honest weakness</h4>
+              <p>“Alibi” does not say “bike sharing” or “Paris” on a cold read without the dock-strip reticle or subtitle beside it.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- OPTION 5: C-B-F -->
+      <article class="option-card">
+        <div class="option-header">
+          <div class="option-title-group">
+            <span class="option-num">OPTION 05</span>
+            <h2 class="option-name">C−B−F</h2>
+            <span class="option-direction">Minimal Wordmark / Algebraic</span>
+          </div>
+          <p class="option-tagline">“Capacity minus Bikes minus Free. Nothing else.”</p>
+        </div>
+        <div class="option-body">
+          <div class="stage-pair">
+            <div class="stage light">
+              <div class="stage-label"><span>LIGHT · ZINC THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-5.svg" width="240" height="240" alt="C-B-F light 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-5.svg" alt="C-B-F 32px"><span>C−B−F · ≥5 Unaccounted</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+            <div class="stage dark">
+              <div class="stage-label"><span>DARK · GRAPHITE THEME</span><span>240 × 240 px</span></div>
+              <div class="stage-240"><img src="option-5-dark.svg" width="240" height="240" alt="C-B-F dark 240px"></div>
+              <div class="stage-favicon-row">
+                <div class="browser-tab-mock"><img class="fav-32" src="option-5-dark.svg" alt="C-B-F dark 32px"><span>C−B−F · ≥5 Unaccounted</span></div>
+                <span>32 px</span>
+              </div>
+            </div>
+          </div>
+          <div class="option-specs">
+            <div class="spec-block">
+              <h4>Idea behind name &amp; mark</h4>
+              <p>Strips away all metaphor in favour of the pure subtraction formula (<code>Capacity − Bikes − Free</code>) that beat the blended rental-staleness score in 24 of 24 checks on Lyon. Outlined Swiss architectural letterforms sit above a wide 135° red-hatched gap bar and a bold <code>≥ 5</code> threshold badge.</p>
+            </div>
+            <div class="spec-block">
+              <h4>Colours (Zinc &amp; Graphite palettes)</h4>
+              <div class="swatches">
+                <span class="swatch"><i style="background:#FFFFFF"></i>#FFFFFF</span>
+                <span class="swatch"><i style="background:#1C2B33"></i>#1C2B33</span>
+                <span class="swatch"><i style="background:#C7372F"></i>#C7372F</span>
+                <span class="swatch"><i style="background:#15171B"></i>#15171B</span>
+                <span class="swatch"><i style="background:#ECEEF0"></i>#ECEEF0</span>
+                <span class="swatch"><i style="background:#7DB9FF"></i>#7DB9FF</span>
+                <span class="swatch"><i style="background:#F0685C"></i>#F0685C</span>
+              </div>
+            </div>
+            <div class="spec-block weakness-box">
+              <h4>One honest weakness</h4>
+              <p>An algebraic initialism (<code>C−B−F</code>) can feel austere or cryptic in conversation until someone learns what the three letters stand for.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </div>
+</body>
+</html>

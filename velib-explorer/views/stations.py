@@ -18,7 +18,7 @@ PROBLEM_SHARE = 25      # % of the time empty or full that makes a problem stati
 DETAIL_COLUMNS = ["ts", "station_key", "capacity", "bikes", "docks_free",
                   "operative"]
 
-st.set_page_config(page_title="Problem stations", layout="wide")
+st.set_page_config(page_title="Problem stations", page_icon=ui.PAGE_ICON, layout="wide")
 ui.apply_theme()
 
 

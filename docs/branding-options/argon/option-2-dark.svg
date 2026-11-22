@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="La Tournée logo (dark)">
+  <defs>
+    <!-- Fault hatch inside the flagged Paris station node (Nocturne palette) -->
+    <pattern id="lt-hatch-dark" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="#3B1C19"/>
+      <rect x="0" y="0" width="5.5" height="10" fill="#F2614F"/>
+    </pattern>
+  </defs>
+
+  <!-- Nocturne ink-green card with subtle double border -->
+  <rect x="6" y="6" width="228" height="228" rx="22" fill="#141C1A" stroke="#28332F" stroke-width="4"/>
+  <rect x="14" y="14" width="212" height="212" rx="16" fill="none" stroke="#40E0A0" stroke-width="2" opacity="0.28"/>
+
+  <!-- Subtle Seine river arc across central Paris -->
+  <path d="M 24 128 C 72 146, 118 82, 216 112" fill="none" stroke="#6FB4FF" stroke-width="7" stroke-linecap="round" opacity="0.25"/>
+
+  <!-- The Paris arrondissement escargot spiral redrawn as a mechanic's walking round -->
+  <path d="M 116 86
+           L 138 86
+           L 146 106
+           L 124 124
+           L 90 120
+           L 76 92
+           L 96 58
+           L 144 52
+           L 174 84
+           L 164 134
+           L 106 146
+           L 56 116
+           L 60 56"
+        fill="none" stroke="#40E0A0" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Healthy visited station nodes along the morning round -->
+  <circle cx="116" cy="86" r="8" fill="#141C1A" stroke="#40E0A0" stroke-width="5"/>
+  <circle cx="96" cy="58" r="8" fill="#2B9E73" stroke="#EAEDE8" stroke-width="3"/>
+  <circle cx="106" cy="146" r="8.5" fill="#2B9E73" stroke="#EAEDE8" stroke-width="3"/>
+  <circle cx="60" cy="56" r="7.5" fill="#E7B53F" stroke="#141C1A" stroke-width="2.5"/>
+
+  <!-- Flagged station beacon: red circle with dark outer ring, sized by unaccounted docks -->
+  <circle cx="164" cy="104" r="24" fill="#0E1413" stroke="#EAEDE8" stroke-width="5.5"/>
+  <circle cx="164" cy="104" r="17" fill="url(#lt-hatch-dark)" stroke="#F2614F" stroke-width="3"/>
+  <circle cx="164" cy="104" r="6" fill="#F2614F"/>
+
+  <!-- Editorial serif title: LA TOURNÉE -->
+  <text x="120" y="191" text-anchor="middle" font-family="'Fraunces', 'Instrument Serif', Georgia, 'Times New Roman', serif" font-size="31" font-weight="700" letter-spacing="0.8" fill="#EAEDE8">La Tournée</text>
+
+  <!-- Subtitle: Parisian dispatch tag -->
+  <text x="120" y="213" text-anchor="middle" font-family="ui-monospace, 'IBM Plex Mono', 'JetBrains Mono', monospace" font-size="10.5" font-weight="700" letter-spacing="1.6" fill="#40E0A0">PARIS · 1ᵉʳ–11ᵉ · MATIN</text>
+</svg>

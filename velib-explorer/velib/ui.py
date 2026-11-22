@@ -1093,6 +1093,18 @@ def _sync_native_theme(active):
     return changed
 
 
+BRAND_DIR = config.APP_ROOT / "static" / "brand"
+PAGE_ICON = str(BRAND_DIR / "docktally-icon.png")
+
+
+def brand_logo(active):
+    """The Docktally lockup and mark for a theme: the dark-ground variants on a
+    dark theme, so the mark keeps its contrast."""
+    suffix = "-dark" if active.base == "dark" else ""
+    return (BRAND_DIR / f"docktally-lockup{suffix}.svg",
+            BRAND_DIR / f"docktally{suffix}.svg")
+
+
 def apply_theme():
     """Apply the theme: Streamlit's own options, the CSS and the Plotly default
     template. Call once at the top of every page, right after set_page_config."""
@@ -1104,6 +1116,8 @@ def apply_theme():
     base = "plotly_dark" if active.base == "dark" else "plotly_white"
     pio.templates.default = f"{base}+velib"
     st.markdown(themes.css(active), unsafe_allow_html=True)
+    lockup, mark = brand_logo(active)
+    st.logo(str(lockup), icon_image=str(mark), size="large")
 
 
 def masthead(title, kicker="Vélib′ · field monitor", standfirst=None, live=None):

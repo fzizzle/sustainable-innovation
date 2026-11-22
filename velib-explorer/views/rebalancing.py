@@ -17,7 +17,7 @@ from velib import config, rebalance, ui  # noqa: E402
 
 CITY = "paris"
 
-st.set_page_config(page_title="Rebalancing", layout="wide")
+st.set_page_config(page_title="Rebalancing", page_icon=ui.PAGE_ICON, layout="wide")
 ui.apply_theme()
 
 if CITY not in ui.snapshot_cities():

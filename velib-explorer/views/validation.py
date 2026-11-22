@@ -26,7 +26,7 @@ METHODS = {   # column in the report -> how the page names it
     "random": "Random stations",
 }
 
-st.set_page_config(page_title="Detector validation", layout="wide")
+st.set_page_config(page_title="Detector validation", page_icon=ui.PAGE_ICON, layout="wide")
 ui.apply_theme()
 
 

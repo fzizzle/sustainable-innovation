@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Tracecreux</title>
+  <g fill="none" stroke="#43366C" stroke-width="7"><circle cx="27" cy="26" r="18"/><path d="m40 40 15 15" stroke-linecap="round"/></g>
+  <path d="M15 23h7v8h9v-8h7" fill="none" stroke="#186F6B" stroke-width="5" stroke-linejoin="round"/>
+</svg>

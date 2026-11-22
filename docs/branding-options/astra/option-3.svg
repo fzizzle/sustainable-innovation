@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Quai Cadence</title>
+  <path fill="#BD4C37" d="M7 26h12v6H7zm19-6h12v12H26zm19-8h12v20H45z"/>
+  <path fill="#293F65" d="M7 37h12v20H7zm19 0h12v12H26zm19 0h12v6H45z"/>
+</svg>
