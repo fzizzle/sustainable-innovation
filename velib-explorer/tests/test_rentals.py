@@ -191,3 +191,22 @@ def test_rentals_on_day_is_empty_when_nothing_was_seen_that_day():
     day = rentals.rentals_on_day(events, T0 + timedelta(days=3))
     assert day.empty and list(day.columns) == ["day_rentals", "day_since"]
     assert rentals.rentals_on_day(rentals.infer_events(frame([])), T0).empty
+
+
+def test_rentals_are_counted_per_bike_type():
+    """K2 keeps mechanical and electric demand apart: a fall in one type's count
+    on a clean interval is a rental of that type."""
+    events = rentals.infer_events(frame([
+        snap(0, 7, 13, mech=4, ebike=3), snap(1, 6, 14, mech=3, ebike=3)]))
+    row = events.iloc[0]
+    assert row["rentals_mechanical"] == 1
+    assert row["rentals_ebike"] == 0
+
+
+def test_an_ambiguous_interval_has_no_typed_rentals():
+    events = rentals.infer_events(frame([
+        snap(0, 7, 13, mech=4, ebike=3), snap(1, 5, 13, mech=3, ebike=2)]))
+    row = events.iloc[0]
+    assert row["kind"] == rentals.KIND_AMBIGUOUS
+    assert row["rentals_mechanical"] == 0
+    assert row["rentals_ebike"] == 0

@@ -28,6 +28,7 @@ EVENT_COLUMNS = (
     "station_id", "city", "t_start", "t_end", "minutes",
     "rentals", "returns", "kind",
     "bikes_start", "mechanical_start", "ebike_start",
+    "rentals_mechanical", "rentals_ebike",
 )
 
 
@@ -72,6 +73,9 @@ def infer_events(snapshots, require_fresh=False):
 
     out["rentals"] = (-delta_bikes).clip(lower=0)
     out["returns"] = delta_bikes.clip(lower=0)
+    # Per type, for rates that keep mechanical and electric demand apart (K2).
+    out["rentals_mechanical"] = (previous["mechanical"] - frame["mechanical"]).clip(lower=0)
+    out["rentals_ebike"] = (previous["ebike"] - frame["ebike"]).clip(lower=0)
 
     kind = pd.Series(KIND_CLEAN, index=frame.index, dtype="object")
     kind = kind.mask(~conserved | capacity_changed | stopped_renting, KIND_AMBIGUOUS)
@@ -82,11 +86,12 @@ def infer_events(snapshots, require_fresh=False):
     out["kind"] = kind
 
     # An ambiguous interval teaches us nothing about demand.
-    out.loc[out["kind"] != KIND_CLEAN, ["rentals", "returns"]] = 0
+    out.loc[out["kind"] != KIND_CLEAN,
+            ["rentals", "returns", "rentals_mechanical", "rentals_ebike"]] = 0
 
     out = out[out["t_start"].notna()]
     for column in ("rentals", "returns", "bikes_start", "mechanical_start",
-                   "ebike_start"):
+                   "ebike_start", "rentals_mechanical", "rentals_ebike"):
         out[column] = out[column].astype("Int32")
     return out[list(EVENT_COLUMNS)].reset_index(drop=True)
 

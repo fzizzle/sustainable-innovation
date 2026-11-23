@@ -9,16 +9,21 @@ T0 = datetime(2026, 9, 29, 8, 0, tzinfo=timezone.utc)
 
 
 def events(rows, city="lyon"):
-    """rows: (station, hour, minutes, rentals, bikes_start, kind)"""
+    """rows: (station, hour, minutes, rentals, bikes_start, kind), optionally
+    followed by (ebike_rentals, ebike_start); the rest are mechanical."""
     recs = []
-    for station, hour, minutes, n, bikes, kind in rows:
+    for row in rows:
+        station, hour, minutes, n, bikes, kind = row[:6]
+        e_rent, e_start = row[6:8] if len(row) > 6 else (0, 0)
         start = T0.replace(hour=hour)
         recs.append({
             "station_id": station, "city": city,
             "t_start": pd.Timestamp(start),
             "t_end": pd.Timestamp(start + timedelta(minutes=minutes)),
             "minutes": float(minutes), "rentals": n, "returns": 0, "kind": kind,
-            "bikes_start": bikes, "mechanical_start": bikes, "ebike_start": 0,
+            "bikes_start": bikes, "mechanical_start": bikes - e_start,
+            "ebike_start": e_start,
+            "rentals_mechanical": n - e_rent, "rentals_ebike": e_rent,
         })
     return pd.DataFrame(recs, columns=list(rentals.EVENT_COLUMNS))
 
@@ -140,3 +145,51 @@ def test_rate_lookup_rejects_a_multi_city_table():
 
     with pytest.raises(ValueError):
         demand.rate_lookup(rates)
+
+
+def test_a_stations_last_two_bikes_cannot_hold_its_rate_down():
+    """K2. Renters take bikes at 6 an hour while the station holds at least 3;
+    then its last two (broken) bikes sit unrented for as long again. Counting
+    that spell as exposure halves the rate, which is the effect the detector
+    looks for. Above the threshold, the rate is what it was while full."""
+    rows = [("A", 8, 10, 1, 5, "clean")] * 6 + [("A", 8, 60, 0, 2, "clean")]
+    everything = demand.estimate_rates(events(rows), alpha=0.0)
+    above = demand.estimate_rates(events(rows), alpha=0.0, min_bikes=3)
+    assert everything.set_index("station_id").loc["A", "rate"] < 6.0
+    assert above.set_index("station_id").loc["A", "rate"] == pytest.approx(6.0)
+
+
+def test_ebike_rate_counts_only_ebike_rentals_over_ebike_exposure():
+    # 30 min with e-bikes on the dock and 1 e-bike rental; 30 min with none.
+    rows = [("A", 8, 30, 2, 5, "clean", 1, 2), ("A", 8, 30, 1, 5, "clean", 0, 0)]
+    rates = demand.estimate_rates(events(rows), alpha=0.0, bike_type="ebike")
+    row = rates.set_index("station_id").loc["A"]
+    assert row["exposure_hours"] == pytest.approx(0.5)
+    assert row["rate"] == pytest.approx(2.0)
+
+
+def test_thin_stations_shrink_toward_their_neighbours_not_the_network():
+    """A station with little exposure borrows from stations within 400 m in the
+    same hour, not from the whole network."""
+    rows = ([("A", 8, 6, 0, 5, "clean")]
+            + [("B", 8, 60, 10, 5, "clean")] * 4
+            + [("C", 8, 60, 0, 5, "clean")] * 20)
+    stations = pd.DataFrame({"station_id": ["A", "B", "C"],
+                             "lat": [45.7600, 45.7620, 45.8100],
+                             "lon": [4.8300, 4.8300, 4.8300]})
+    network = demand.estimate_rates(events(rows), alpha=5.0)
+    local = demand.estimate_rates(events(rows), alpha=5.0, stations=stations)
+    a_network = network.set_index("station_id").loc["A", "rate"]
+    a_local = local.set_index("station_id").loc["A", "rate"]
+    assert a_local > a_network
+    assert a_local == pytest.approx((0 + 5.0 * 10.0) / (0.1 + 5.0))
+
+
+def test_a_station_with_no_neighbours_falls_back_to_the_network_mean():
+    rows = [("A", 8, 6, 0, 5, "clean")] + [("C", 8, 60, 3, 5, "clean")]
+    stations = pd.DataFrame({"station_id": ["A", "C"],
+                             "lat": [45.76, 45.81], "lon": [4.83, 4.83]})
+    plain = demand.estimate_rates(events(rows), alpha=5.0)
+    local = demand.estimate_rates(events(rows), alpha=5.0, stations=stations)
+    assert local.set_index("station_id").loc["A", "rate"] == pytest.approx(
+        plain.set_index("station_id").loc["A", "rate"])
