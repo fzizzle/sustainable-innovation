@@ -53,6 +53,15 @@ rows are 24-check means.
 
 ![Detector validation: precision at each of 24 checks over 2–4 Oct, the dock gap far above random](docs/images/validation.png)
 
+**Every method we tried, side by side.** The validation page scores each
+method's top 20 on three questions, each against random stations from the same
+pool. On Lyon's label the dock gap alone reaches 91% (2.2× random). Bounce-backs
+reach 49% (1.2×). The blend reaches 57% (1.4×). Staleness (19%, 0.5×) and the
+floor signal (29%, 0.7×) sit below random, as expected for signals that target
+broken bikes the feed still shows as available, which Lyon does not label. The
+blind field walk now carries those signals so that they can be tested where
+they aim.
+
 Ordering the round by the size of the gap, rather than by a blended score,
 reaches about **13% more disabled bikes per round**. That ordering choice was
 made on 1–2 Oct and confirmed on 3–4 Oct. All results, including the ones that
