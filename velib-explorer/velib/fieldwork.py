@@ -21,8 +21,14 @@ from velib import detect
 SHEET_COLUMNS = (
     "walk", "walk_id", "station_code", "station_name", "lat", "lon",
     "time", "bike_number", "type", "saddle_reversed", "rentable",
-    "fault_found", "wheel_damage_front", "wheel_damage_rear", "photo_link",
+    "fault_found", "fault_type", "shown_available",
+    "wheel_damage_front", "wheel_damage_rear", "photo_link",
 )
+# What the walker writes in fault_type, bike by bike (K1). shown_available is
+# whether the app counted that bike as available: a broken bike it still showed
+# is the blind spot neither Lyon's label nor the dock gap can see.
+FAULT_TYPES = ("flat tyre", "broken chain", "saddle missing", "saddle reversed",
+               "dead battery", "broken dock", "other")
 
 KEY_COLUMNS = (
     "walk", "walk_id", "station_id", "station_name", "group", "flagged", "rank",
@@ -76,7 +82,8 @@ def _parse_verdict(value):
     )
 
 
-def build_walk(ranked, n_top=10, n_control=10, seed=None, walk=""):
+def build_walk(ranked, n_top=10, n_control=10, seed=None, walk="", extra=None,
+               n_extra=None):
     """
     Return (sheet, key).
 
@@ -87,6 +94,11 @@ def build_walk(ranked, n_top=10, n_control=10, seed=None, walk=""):
     `ranked` arrives already in round order, with an optional boolean `flagged`
     column (defaulting to False if absent). Controls are drawn only from rows
     after the top group that are not out of service.
+
+    extra: {group name: ordered frame}, e.g. the stations ranked by staleness
+    or by the floor signal (K1). Each group takes its first `n_extra` stations
+    (default `n_top`) not already chosen by the round or an earlier group, and
+    controls are drawn from what is left. The sheet never shows the group.
     """
     if ranked.empty:
         return (pd.DataFrame(columns=list(SHEET_COLUMNS)),
@@ -102,14 +114,30 @@ def build_walk(ranked, n_top=10, n_control=10, seed=None, walk=""):
         group="top", rank=range(1, min(n_top, len(ordered)) + 1)
     )
 
+    chosen = set(top["station_id"])
+    groups = [top]
+    for name, frame in (extra or {}).items():
+        picks = frame[~frame["station_id"].isin(chosen)]
+        if "flags" in picks.columns:
+            picks = picks[~detect.is_out_of_service(picks)]
+        picks = picks.head(n_top if n_extra is None else n_extra)
+        picks = picks.reset_index(drop=True).assign(
+            group=name, rank=range(1, len(picks) + 1))
+        if "flagged" not in picks.columns:
+            picks["flagged"] = False
+        chosen |= set(picks["station_id"])
+        groups.append(picks)
+
     remainder = ordered.iloc[len(top):]
+    remainder = remainder[~remainder["station_id"].isin(chosen)]
     if "flags" in remainder.columns:
         remainder = remainder[~detect.is_out_of_service(remainder)]
     take = min(n_control, len(remainder))
     control = remainder.iloc[:0] if take <= 0 else remainder.sample(n=take, random_state=seed)
     control = control.assign(group="control", rank=pd.NA)
 
-    combined = pd.concat([top, control], ignore_index=True)
+    combined = pd.concat([g.reindex(columns=list(top.columns)) for g in groups]
+                         + [control], ignore_index=True)
     rng = np.random.default_rng(seed)
     combined = combined.iloc[rng.permutation(len(combined))].reset_index(drop=True)
     combined["walk_id"] = [f"W{i + 1:02d}" for i in range(len(combined))]
@@ -123,9 +151,7 @@ def build_walk(ranked, n_top=10, n_control=10, seed=None, walk=""):
         "lat": combined["lat"],
         "lon": combined["lon"],
     })
-    for column in ("time", "bike_number", "type", "saddle_reversed", "rentable",
-                   "fault_found", "wheel_damage_front", "wheel_damage_rear",
-                   "photo_link"):
+    for column in SHEET_COLUMNS[6:]:
         sheet[column] = ""
     sheet = sheet[list(SHEET_COLUMNS)]
 
@@ -179,9 +205,10 @@ def score_walk(results, key):
     if key_frame["walk_id"].duplicated().any():
         raise ValueError("Key contains duplicate walk_id values.")
 
+    has_shown = "shown_available" in results.columns
     res_cols = ["walk_id", "fault_found"] + (
         ["station_code"] if has_station_check else []
-    )
+    ) + (["shown_available"] if has_shown else [])
     narrow_results = results[res_cols].copy()
     narrow_results["walk_id"] = narrow_results["walk_id"].map(_norm_id)
 
@@ -215,6 +242,10 @@ def score_walk(results, key):
             )
 
     merged["_verdict"] = [_parse_verdict(v) for v in merged["fault_found"]]
+    merged["_shown"] = ([_parse_verdict(v) for v in merged["shown_available"]]
+                        if has_shown else None)
+    merged["_blind"] = ((merged["_verdict"] == 1.0) & (merged["_shown"] == 1.0)
+                        if has_shown else False)
     visited = merged[merged["_verdict"].notna()]
     per_station = visited.groupby("walk_id", sort=False).agg(
         group=("_key_group", "first"),
@@ -225,10 +256,26 @@ def score_walk(results, key):
     control = per_station[per_station["group"] == "control"]["verdict"]
     top_rate = float(top.mean()) if len(top) else float("nan")
     control_rate = float(control.mean()) if len(control) else float("nan")
+
+    blind = merged.groupby("_key_group")["_blind"].sum() if has_shown else None
+    groups = {}
+    for name in dict.fromkeys(key_frame["_key_group"]):
+        verdicts = per_station[per_station["group"] == name]["verdict"]
+        rate = float(verdicts.mean()) if len(verdicts) else float("nan")
+        lift = (rate / control_rate if control_rate and not pd.isna(control_rate)
+                else float("nan"))
+        groups[name] = {
+            "n": int(len(verdicts)), "hit_rate": rate, "lift": lift,
+            "blind_spot": int(blind.get(name, 0)) if has_shown else 0,
+        }
     return {
         "n_top": int(len(top)),
         "n_control": int(len(control)),
         "top_hit_rate": top_rate,
         "control_hit_rate": control_rate,
         "difference": top_rate - control_rate,
+        "groups": groups,
+        # Broken bikes (rows, not stations) that the app still showed as
+        # available; None when the sheet has no shown_available column.
+        "blind_spot": int(merged["_blind"].sum()) if has_shown else None,
     }

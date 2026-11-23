@@ -790,3 +790,22 @@ to what §5.2 really detects. By the pre-registered rule it leaves the ranking.
 It stays in the code as a comparison baseline and as context in the station
 panel. Removing the analyst-mode weight slider is a product change, left for
 the project owner to decide.
+
+## 2026-11-23: Kaspi signals on the blind walk (K1), pre-registered
+
+Written before any walk that carries the new groups. The field check on the
+validation page now adds two groups to the round and the random controls:
+the top stations by staleness and by the floor signal (`velib/floor.py`, K3),
+each taken *off* the round (default 5 each). The sheet still shows no scores
+and no group names; the key records the groups. The walker now records, bike
+by bike, `fault_type` (flat tyre, broken chain, saddle missing, saddle
+reversed, dead battery, broken dock, other) and `shown_available` (did the app
+count that bike as available). `fieldwork.score_walk` reports each group's hit
+rate and lift over the controls, and counts the **blind spot**: broken bikes
+the app still showed as available.
+
+**Pass** for a Kaspi group: it finds broken *available* bikes
+(`fault_found` and `shown_available` both yes) at ≥ 1.5× the control rate,
+with at least 5 of its stations visited. Below that, the group is reported and
+dropped from the next walk. One walk of this size is a first measure of the
+blind spot, not a verdict on its own.

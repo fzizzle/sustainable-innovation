@@ -16,7 +16,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from velib import backtest, config, detect, fieldwork, ui  # noqa: E402
+from velib import backtest, config, demand, detect, fieldwork, floor, ui  # noqa: E402
 
 K = 20
 METHODS = {   # column in the report -> how the page names it
@@ -217,7 +217,8 @@ st.caption(
 def paris_ranking(mtime):
     snaps, events, rates = ui.load_snapshot_data("paris", mtime)
     if snaps.empty:
-        return pd.DataFrame(columns=list(detect.CERTAINTY_COLUMNS) + ["flagged"]), None
+        return (pd.DataFrame(columns=list(detect.CERTAINTY_COLUMNS) + ["flagged"]),
+                None, {})
     as_of = pd.Timestamp(snaps["ts"].max())
     cf = detect.certainty_frame(
         snaps, events, rates,
@@ -231,20 +232,37 @@ def paris_ranking(mtime):
         .sort_values("flagged", ascending=False, kind="stable")
         .reset_index(drop=True)
     )
-    return ordered, as_of
+    # K1: the Kaspi-type signals walk too, off the round, so the walk can see
+    # broken bikes the feed still counts as available.
+    open_ = detect.round_candidates(cf)
+    stale = (open_.sort_values("station_id", kind="stable")
+             .sort_values("staleness", ascending=False, kind="stable"))
+    by_type = {kind: demand.kaspi_rates(events, snaps, bike_type=kind)
+               for kind in floor.BIKE_TYPES}
+    floors = floor.floor_scores(events, as_of, by_type)
+    floors = floors[floors["expected_unusable"] > 0]
+    floor_ranked = (open_.set_index("station_id")
+                    .reindex([s for s in floors.index if s in set(open_["station_id"])])
+                    .reset_index())
+    return ordered, as_of, {"staleness": stale.reset_index(drop=True),
+                            "floor": floor_ranked}
 
 
 if "paris" not in ui.snapshot_cities():
     st.info("No Paris snapshots on disk.")
 else:
-    ranked, as_of = paris_ranking(ui.snapshot_mtime("paris"))
+    ranked, as_of, kaspi = paris_ranking(ui.snapshot_mtime("paris"))
     st.markdown(ui.freshness_badge_html(*ui.freshness(as_of))
                 + ' <span class="vhead-scope">Paris ranking used for the sheet</span>',
                 unsafe_allow_html=True)
-    pack = st.columns(3)
+    pack = st.columns(4)
     n_top = pack[0].number_input("Ranked stations", 3, 30, 10, key="walk_top")
-    n_control = pack[1].number_input("Random stations", 3, 30, 10, key="walk_control")
-    seed = pack[2].number_input("Seed", 0, 9999, 1, key="walk_seed",
+    n_extra = pack[1].number_input(
+        "Per Kaspi group", 0, 30, 5, key="walk_extra",
+        help="Stations off the round picked by staleness, and by the floor "
+             "signal. They test for broken bikes the app still shows.")
+    n_control = pack[2].number_input("Random stations", 3, 30, 10, key="walk_control")
+    seed = pack[3].number_input("Seed", 0, 9999, 1, key="walk_seed",
                                 help="Change it to draw different random stations.")
     walk_id = (
         f"paris-{config.local(as_of):%Y%m%d-%H%M}-s{int(seed)}"
@@ -253,6 +271,7 @@ else:
     sheet, key = fieldwork.build_walk(
         ranked, n_top=int(n_top), n_control=int(n_control),
         seed=int(seed), walk=walk_id,
+        extra=kaspi if int(n_extra) > 0 else None, n_extra=int(n_extra),
     )
     if sheet.empty:
         st.info("No ranked stations.")
@@ -288,13 +307,26 @@ else:
                 st.error(str(err))
             else:
                 diff = outcome["difference"]
+                names = {"top": "Ranked stations (the round)",
+                         "staleness": "Staleness (off the round)",
+                         "floor": "Floor (off the round)",
+                         "control": "Random stations"}
+                groups = outcome["groups"]
                 st.dataframe(pd.DataFrame({
-                    "Group": ["Ranked stations", "Random stations"],
-                    "Visited": [outcome["n_top"], outcome["n_control"]],
-                    "Share with a fault": [100 * outcome["top_hit_rate"],
-                                           100 * outcome["control_hit_rate"]]}),
-                    hide_index=True, column_config={
-                        "Share with a fault": st.column_config.NumberColumn(format="%.0f%%")})
+                    "Group": [names.get(g, g) for g in groups],
+                    "Visited": [v["n"] for v in groups.values()],
+                    "Share with a fault": [100 * v["hit_rate"] for v in groups.values()],
+                    "Times random": [v["lift"] for v in groups.values()],
+                    "Broken bikes the app showed": [
+                        v["blind_spot"] for v in groups.values()],
+                }), hide_index=True, column_config={
+                    "Share with a fault": st.column_config.NumberColumn(format="%.0f%%"),
+                    "Times random": st.column_config.NumberColumn(format="%.2f×")})
+                if outcome["blind_spot"] is not None:
+                    st.caption(
+                        f"{outcome['blind_spot']} broken bikes were still shown as "
+                        "available: the blind spot neither Lyon's label nor the "
+                        "dock gap can see.")
                 if pd.isna(diff):
                     st.warning("Too few stations were visited in one group to compare.")
                 elif diff <= 0:

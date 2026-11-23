@@ -278,6 +278,11 @@ def test_uploading_a_sheet_needs_its_key(tmp_path, monkeypatch):
     assert (key_df["walk"] == expected_walk).all()
     assert not ({"DARK", "CLOSED"} & set(key_df["station_id"]))
     assert set(key_df.loc[key_df["flagged"] == "True", "station_id"]) == {"F1", "F2"}
+    # K1: staleness walks too, off the round, and the sheet never says so.
+    assert "staleness" in set(key_df["group"])
+    assert not (set(key_df.loc[key_df["group"] == "staleness", "station_id"])
+                & set(key_df.loc[key_df["group"] == "top", "station_id"]))
+    assert "group" not in sheet_df.columns
 
     # Uploading only the sheet must not score anything.
     filled = sheet_df.copy()
