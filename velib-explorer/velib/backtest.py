@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from velib import config, demand, detect, poller, rentals, validate
+from velib import bounce, config, demand, detect, poller, rentals, validate
 
 COLUMNS = ("cutoff", "combined", "gap only", "staleness only", "random")
 # Enough history before the first cut-off for rates to mean something.
@@ -151,6 +151,67 @@ def score_dispatch(snapshots, events, cutoffs,
     return pd.DataFrame(rows, columns=list(DISPATCH_COLUMNS))
 
 
+BOUNCE_COLUMNS = ("cutoff", "off_round", "hits", "random", "rise_hits",
+                  "rise_random")
+RISE_HORIZON = pd.Timedelta(hours=6)
+
+
+def score_bounce(snapshots, events, cutoffs, k=20,
+                 window_min=bounce.DEFAULT_WINDOW_MIN,
+                 lookback=bounce.DEFAULT_LOOKBACK, horizon=RISE_HORIZON,
+                 min_docks=detect.DEFAULT_MIN_DOCKS,
+                 min_persist=detect.DEFAULT_MIN_PERSIST,
+                 alpha=demand.DEFAULT_ALPHA):
+    """Score the bounce-back ranking on the stations the round leaves out.
+
+    At each cut-off: the dispatched round is built as `score_dispatch` builds
+    it, and the bounce top-k is drawn from the round candidates not on it with
+    at least one bounce. `hits` counts those holding a disabled bike, against
+    `random` over the labelled off-round candidates. `rise_hits` counts those
+    whose disabled count rises within `horizon` (validate.disabled_rises),
+    against `rise_random`, the rising share of off-round candidates; both are NA
+    when the horizon runs past the data, since a cut-short horizon reads as no
+    rise. Only validate reads labels, and only it sees rows after the cut-off.
+    """
+    last_ts = snapshots["ts"].max() if not snapshots.empty else None
+    rows = []
+    for cutoff in cutoffs:
+        seen, past, rates = _cutoff_data(snapshots, events, cutoff, alpha)
+        if seen.empty:
+            continue
+        frame = detect.certainty_frame(
+            seen, past, rates, weight_gap=1.0, persist_gap=min_docks)
+        on_round = set(detect.dispatch_round(
+            frame, min_persist=min_persist, min_docks=min_docks)["station_id"])
+        off_ids = set(detect.round_candidates(frame)["station_id"]) - on_round
+        scores = bounce.bounce_scores(seen, cutoff, lookback=lookback,
+                                      window_min=window_min)
+        top = scores[scores.index.isin(off_ids)
+                     & (scores["bounces"] >= 1)].head(k).index.tolist()
+
+        labels = validate.label_stations(seen)
+        truth = dict(zip(labels["station_id"], labels["has_disabled"]))
+        off_labels = labels[labels["station_id"].isin(off_ids)]
+
+        rise_hits = rise_random = pd.NA
+        if cutoff + horizon <= last_ts:
+            rises = validate.disabled_rises(snapshots, cutoff, horizon)
+            rises = rises[rises["station_id"].isin(off_ids)]
+            rose = dict(zip(rises["station_id"], rises["rises"]))
+            rise_hits = sum(bool(rose.get(s, False)) for s in top)
+            rise_random = (float(rises["rises"].astype(bool).mean())
+                           if not rises.empty else pd.NA)
+        rows.append({
+            "cutoff": cutoff,
+            "off_round": len(top),
+            "hits": sum(bool(truth.get(s, False)) for s in top),
+            "random": validate.baseline_random(off_labels),
+            "rise_hits": rise_hits,
+            "rise_random": rise_random,
+        })
+    return pd.DataFrame(rows, columns=list(BOUNCE_COLUMNS))
+
+
 def save_report(snapshots, events, directory=config.DATA_DIR, freq="3h",
                 sweep_freq="6h", warmup=WARMUP, weights=SWEEP_WEIGHTS, k=20):
     """Write the four tables the validation page reads; return their paths."""
@@ -173,6 +234,42 @@ def save_report(snapshots, events, directory=config.DATA_DIR, freq="3h",
     return paths
 
 
+def _utc(value, default):
+    if value is None:
+        return default
+    stamp = pd.Timestamp(value)
+    return stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp
+
+
+def print_bounce(snapshots, events, args):
+    """The bounce table for one configuration, with its pooled lifts."""
+    first = snapshots["ts"].min() + WARMUP
+    start = max(_utc(args.start, first), first)
+    end = _utc(args.end, snapshots["ts"].max())
+    out = score_bounce(snapshots, events, pd.date_range(start, end, freq="3h"),
+                       k=args.k, window_min=args.window,
+                       lookback=pd.Timedelta(args.lookback))
+    print(out.to_string(index=False))
+    picked = out["off_round"].sum()
+    if not picked:
+        print("\nno off-round station bounced")
+        return
+    precision = out["hits"].sum() / picked
+    print(f"\npooled off-round: {out['hits'].sum()}/{picked} = {precision:.3f}"
+          f" vs random {out['random'].mean():.3f}"
+          f" -> lift {precision / out['random'].mean():.2f}")
+    ahead = (out["hits"] / out["off_round"].where(out["off_round"] > 0)
+             > out["random"]).sum()
+    print(f"ahead of random at {ahead} of {len(out)} cut-offs")
+    known = out.dropna(subset=["rise_hits", "rise_random"])
+    if known["off_round"].sum():
+        rate = known["rise_hits"].sum() / known["off_round"].sum()
+        base = known["rise_random"].astype(float).mean()
+        print(f"pooled rise: {known['rise_hits'].sum()}/{known['off_round'].sum()}"
+              f" = {rate:.3f} vs random {base:.3f} -> lift {rate / base:.2f}"
+              f" ({len(known)} cut-offs with a full horizon)")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--alpha", type=float, default=demand.DEFAULT_ALPHA)
@@ -180,10 +277,20 @@ def main():
     parser.add_argument("-k", type=int, default=20)
     parser.add_argument("--save", action="store_true",
                         help="write the report the validation page reads")
+    parser.add_argument("--bounce", action="store_true",
+                        help="score bounce-backs off the dispatched round")
+    parser.add_argument("--window", type=float, default=bounce.DEFAULT_WINDOW_MIN,
+                        help="bounce window in minutes")
+    parser.add_argument("--lookback", default="24h", help="e.g. 6h, 24h")
+    parser.add_argument("--from", dest="start", help="first cut-off (ISO, UTC)")
+    parser.add_argument("--to", dest="end", help="last cut-off (ISO, UTC)")
     args = parser.parse_args()
 
     snapshots = poller.load_snapshots("lyon")
     events = rentals.infer_events(snapshots)
+    if args.bounce:
+        print_bounce(snapshots, events, args)
+        return
     if args.save:
         for path in save_report(snapshots, events, k=args.k).values():
             print(f"wrote {path}")

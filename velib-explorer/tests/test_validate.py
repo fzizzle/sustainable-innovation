@@ -240,3 +240,21 @@ def test_units_at_k_counts_the_disabled_bikes_the_round_reaches():
     assert validate.units_at_k(ranked, labels, k=2) == 3
     assert validate.units_at_k(ranked, labels, k=3) == 8
     assert validate.units_at_k(ranked.iloc[:0], labels, k=2) == 0
+
+
+def test_disabled_rises_sees_only_the_horizon():
+    snaps = frame([snap(0, "a", disabled=0), snap(60, "a", disabled=0),
+                   snap(180, "a", disabled=2)])
+    cutoff = pd.Timestamp(T0)
+    six = validate.disabled_rises(snaps, cutoff, pd.Timedelta(hours=6))
+    two = validate.disabled_rises(snaps, cutoff, pd.Timedelta(hours=2))
+    assert six.set_index("station_id").loc["a", "rises"]
+    assert not two.set_index("station_id").loc["a", "rises"]
+
+
+def test_disabled_rises_skips_unknown_stations():
+    snaps = frame([snap(0, "a", disabled=None), snap(60, "a", disabled=2),
+                   snap(0, "b", disabled=0), snap(60, "b", disabled=0)])
+    out = validate.disabled_rises(snaps, pd.Timestamp(T0), pd.Timedelta(hours=6))
+    assert out["station_id"].tolist() == ["b"]
+    assert out["rises"].tolist() == [False]
