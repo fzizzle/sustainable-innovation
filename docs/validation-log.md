@@ -619,3 +619,44 @@ agree exactly at 90.8% (2.33× random); the −0.8 pp shift in `orderings` from
 91.7% comes from deterministic ascending `station_id` tie-breaking in
 `rank_stations`. Ordering by unaccounted docks still reaches 13.2% more
 disabled bikes per round than the previous score (57.3 vs 50.6).
+
+## 2026-11-23: bounce-back signal, pre-registered
+
+Written and committed before any labelled run of the bounce-back scorer
+(`velib.backtest.score_bounce`, `python3 -m velib.backtest --bounce`). The plan
+is `docs/superpowers/plans/2026-11-23-bounce-back-signal.md`.
+
+**Signal.** A rental of one bike type, then only quiet polls, then a return of
+the same type at the same station within W minutes (Kaspi, Raviv & Tzur 2016,
+§5.3). Each station is scored against a coincidence null built from its own
+shrunk return rate, scaled so the network's excess is zero
+(`velib.bounce.bounce_scores`). A label-free count over 1–4 Oct found no
+network-wide excess (6,087 two-minute pairs against about 7,700 expected by
+chance), so any signal has to be a per-station excess.
+
+**What is scored.** At each 3-hour cut-off, the top 20 stations by bounce
+p-value among round candidates that are *not* on the dispatched round and have
+at least one bounce. Two proxies are scored, because Lyon's label only covers
+bikes the operator already knows are broken:
+1. *Off-round:* the share holding a disabled bike, against random over the
+   labelled off-round candidates.
+2. *Rise:* the share whose `disabled_bikes` rises within 6 hours, against the
+   rising share of off-round candidates. A cut-off whose 6 hours run past the
+   data is left out.
+
+**Choose half.** Cut-offs from 1 Oct 22:00 to 2 Oct 23:59 UTC. Grid: W ∈ {2, 3,
+5} min × look-back ∈ {6 h, 24 h}. Pick the highest pooled off-round lift
+(pooled hits ÷ pooled stations, divided by mean random). On a tie, take the
+smaller W, then the shorter look-back.
+
+**Confirm half.** The chosen configuration, run once, on cut-offs from 3 Oct
+00:00 to 4 Oct 19:10 UTC. No re-runs with other settings afterwards.
+
+**GO** only if, on the confirm half, either:
+- (a) the pooled off-round lift is ≥ 1.25 **and** precision beats random at
+  ≥ 2/3 of the cut-offs, **or**
+- (b) the pooled rise lift is ≥ 1.5.
+
+Otherwise **NO-GO**. The result is logged below either way. A GO adds the
+signal as context only (a station-panel card and a watch list). It does not
+change the dispatch rule until a held-out check (plan A2) passes.
