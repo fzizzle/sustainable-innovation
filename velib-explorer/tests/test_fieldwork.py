@@ -422,3 +422,12 @@ def test_broken_bikes_the_feed_still_showed_are_counted():
     out = fieldwork.score_walk(pd.DataFrame(rows).drop(columns="_g"), key)
     assert out["blind_spot"] == len(key)
     assert sum(g["blind_spot"] for g in out["groups"].values()) == len(key)
+
+
+def test_kaspi_groups_never_take_a_station_on_the_round():
+    """K1 tests the blind spot the gap misses, so a flagged station is never in
+    a Kaspi group, even one past the top group."""
+    _, key = fieldwork.build_walk(ranked(), n_top=5, n_control=5, seed=1,
+                                  extra={"staleness": ranked()}, n_extra=3)
+    assert set(key.loc[key["group"] == "staleness", "station_id"]) == {
+        "S010", "S011", "S012"}

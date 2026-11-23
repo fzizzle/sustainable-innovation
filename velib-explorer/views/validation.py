@@ -175,7 +175,12 @@ if not methods_path.is_file():
             "`python3 -m velib.backtest --save`.")
 else:
     summary = backtest.summarise_methods(pd.read_parquet(methods_path))
-    summary = summary[summary["method"].isin(METHOD_NAMES)]
+    summary = summary[summary["method"].isin(METHOD_NAMES)
+                      & summary["label"].isin(LABEL_NAMES)]
+if methods_path.is_file() and summary.empty:
+    st.info("The method comparison is empty: the data window is too short "
+            "for a check. Collect more, then run `python3 -m velib.backtest --save`.")
+elif methods_path.is_file():
     st.caption(
         f"Each method picks its top {K} stations at every check, and is scored on "
         "three questions, each against random stations from the same pool. "

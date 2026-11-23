@@ -115,9 +115,11 @@ def build_walk(ranked, n_top=10, n_control=10, seed=None, walk="", extra=None,
     )
 
     chosen = set(top["station_id"])
+    # Kaspi groups test what the gap round misses: never a flagged station.
+    on_round = set(ordered.loc[ordered["flagged"], "station_id"])
     groups = [top]
     for name, frame in (extra or {}).items():
-        picks = frame[~frame["station_id"].isin(chosen)]
+        picks = frame[~frame["station_id"].isin(chosen | on_round)]
         if "flags" in picks.columns:
             picks = picks[~detect.is_out_of_service(picks)]
         picks = picks.head(n_top if n_extra is None else n_extra)

@@ -341,3 +341,14 @@ def test_the_page_renders_without_the_method_comparison(tmp_path, monkeypatch):
     assert not app.exception
     assert "Every method we tried" in [s.value for s in app.subheader]
     assert any("backtest --save" in i.value for i in app.info)
+
+
+def test_the_page_survives_an_empty_method_comparison(tmp_path, monkeypatch):
+    report_dir = tmp_path / "data"
+    snaps, events = test_backtest.build()
+    paths = backtest.save_report(snaps, events, report_dir, freq="30min",
+                                 sweep_freq="30min", warmup=pd.Timedelta(0),
+                                 weights=(0.0, 1.0), k=1)
+    pd.DataFrame(columns=list(backtest.METHOD_COLUMNS)).to_parquet(paths["methods"])
+    app = _run_validation(report_dir, tmp_path / "empty_snapshots", monkeypatch)
+    assert not app.exception
