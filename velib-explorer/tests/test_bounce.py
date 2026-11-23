@@ -107,3 +107,79 @@ def test_typed_events_refuses_two_cities():
     rows = [snap(0, 5, city="lyon"), snap(0, 5, city="paris")]
     with pytest.raises(ValueError):
         bounce.typed_events(frame(rows))
+
+
+# --- Task 2: station scores ---------------------------------------------
+
+def walk(station, steps, start=10, t0=0):
+    """Polls one minute apart; each step changes the mechanical count."""
+    rows, mech = [snap(t0, start, station=station)], start
+    for i, step in enumerate(steps, start=1):
+        mech += step
+        rows.append(snap(t0 + i, mech, station=station))
+    return rows
+
+
+BOUNCE = [-1, +1]
+SLOW = [-1, 0, 0, 0, +1]
+
+
+def mixed():
+    bad = walk("bad", BOUNCE * 4 + SLOW * 2)
+    busy = walk("busy", SLOW * 29 + BOUNCE)
+    return frame(bad + busy)
+
+
+def as_of(snaps):
+    return snaps["ts"].max()
+
+
+def test_a_station_with_repeated_bounces_outranks_a_busy_clean_one():
+    snaps = mixed()
+    scores = bounce.bounce_scores(snaps, as_of(snaps))
+    assert scores.index[0] == "bad"
+    assert scores.loc["bad", "bounces"] == 4
+    assert scores.loc["bad", "rentals"] == 6
+    assert scores.loc["busy", "bounces"] == 1
+
+
+def test_no_returns_in_the_lookback_uses_the_prior_not_zero():
+    snaps = frame(walk("lonely", BOUNCE) + walk("other", SLOW * 5))
+    scores = bounce.bounce_scores(snaps, as_of(snaps))
+    row = scores.loc["lonely"]
+    assert row["expected"] > 0
+    assert 0.01 < row["p_value"] < 1
+
+
+def test_network_excess_is_zero_after_calibration():
+    snaps = mixed()
+    scores = bounce.bounce_scores(snaps, as_of(snaps))
+    assert abs(scores["excess"].sum()) < 1e-9
+
+
+def test_events_outside_the_lookback_are_ignored():
+    late = 25 * 60
+    rows = walk("old", BOUNCE) + [snap(late, 10, station="old")]
+    rows += walk("now", SLOW, t0=late - 5)
+    snaps = frame(rows)
+    scores = bounce.bounce_scores(snaps, as_of(snaps))
+    # A station with no interval in the look-back is absent: nothing seen.
+    assert scores["bounces"].get("old", 0) == 0
+    assert "now" in scores.index
+
+
+def test_a_station_with_no_bounces_has_p_value_one():
+    snaps = mixed()
+    snaps = frame(walk("calm", SLOW * 3) + snaps.to_dict("records"))
+    scores = bounce.bounce_scores(snaps, as_of(snaps))
+    assert scores.loc["calm", "p_value"] == 1.0
+    assert scores.loc["calm", "excess"] < 0
+
+
+def test_scores_are_label_blind():
+    snaps = mixed()
+    blinded = snaps.copy()
+    blinded["disabled_bikes"] = pd.NA
+    blinded["disabled_docks"] = pd.NA
+    pd.testing.assert_frame_equal(bounce.bounce_scores(snaps, as_of(snaps)),
+                                  bounce.bounce_scores(blinded, as_of(snaps)))

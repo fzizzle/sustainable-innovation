@@ -18,6 +18,8 @@ NOTHING IN THIS MODULE MAY READ disabled_bikes OR disabled_docks. Those are the
 test set. test_bounce_is_label_blind enforces it.
 """
 
+import math
+
 import pandas as pd
 
 from velib import config
@@ -115,3 +117,89 @@ def bounce_pairs(events, window_min):
                     if kinds[j] != QUIET:
                         break
     return pd.DataFrame(rows, columns=list(PAIR_COLUMNS))
+
+
+SCORE_COLUMNS = ("rentals", "bounces", "expected", "excess", "p_value")
+DEFAULT_WINDOW_MIN = 2.0
+DEFAULT_LOOKBACK = pd.Timedelta(hours=24)
+# Prior weight in hours of exposure, as demand.DEFAULT_ALPHA.
+DEFAULT_ALPHA_HOURS = 5.0
+
+
+def _poisson_sf(k, mu):
+    """P(Poisson(mu) >= k)."""
+    if k <= 0:
+        return 1.0
+    term = cdf = math.exp(-mu)
+    for i in range(1, k):
+        term *= mu / i
+        cdf += term
+    return max(0.0, 1.0 - cdf)
+
+
+def bounce_scores(snapshots, as_of, lookback=DEFAULT_LOOKBACK,
+                  window_min=DEFAULT_WINDOW_MIN,
+                  alpha_hours=DEFAULT_ALPHA_HOURS):
+    """Each station's bounce-backs over the look-back, against coincidence.
+
+    Uses intervals ending in (as_of - lookback, as_of]. For each station and
+    bike type the return rate is shrunk toward the network's (Gamma-Poisson,
+    `alpha_hours` of prior exposure), each rental is worth
+    1 - exp(-rate * window_min) chance bounces, and the sum is scaled so the
+    network's expected total equals its observed total. The raw null ignores
+    the "nothing in between" rule and over-predicts; scaling means a station
+    stands out only against other stations. Sorted by p_value, then excess
+    descending, then station_id.
+    """
+    empty = pd.DataFrame(columns=list(SCORE_COLUMNS),
+                         index=pd.Index([], name="station_id"))
+    if snapshots.empty:
+        return empty
+    as_of = pd.Timestamp(as_of)
+    seen = snapshots[(snapshots["ts"] <= as_of)
+                     & (snapshots["ts"] > as_of - lookback - pd.Timedelta(
+                         minutes=config.MAX_POLL_MINUTES))]
+    events = typed_events(seen)
+    events = events[(events["t_end"] > as_of - lookback)
+                    & (events["t_end"] <= as_of)]
+    if events.empty:
+        return empty
+
+    stations = sorted(events["station_id"].unique())
+    usable = events[events["event"] != OTHER]
+    hours = ((usable["t_end"] - usable["t_start"]).dt.total_seconds() / 3600.0
+             ).groupby(usable["station_id"]).sum().reindex(stations, fill_value=0.0)
+    counts = (events.groupby(["station_id", "event"]).size()
+              .unstack(fill_value=0).reindex(index=stations, fill_value=0))
+    for column in (RENT_MECH, RENT_EBIKE, RETURN_MECH, RETURN_EBIKE):
+        if column not in counts:
+            counts[column] = 0
+
+    total_hours = float(hours.sum())
+    raw = pd.Series(0.0, index=stations)
+    for rent, ret in _RETURN_OF.items():
+        network = counts[ret].sum() / total_hours if total_hours > 0 else 0.0
+        per_hour = (counts[ret] + alpha_hours * network) / (hours + alpha_hours)
+        chance = 1.0 - (-(per_hour / 60.0) * window_min).map(math.exp)
+        raw += counts[rent] * chance
+
+    pairs = bounce_pairs(events, window_min)
+    bounces = (pairs.groupby("station_id").size()
+               .reindex(stations, fill_value=0).astype(int))
+    scale = bounces.sum() / raw.sum() if raw.sum() > 0 else 1.0
+    expected = raw * scale
+
+    out = pd.DataFrame({
+        "rentals": (counts[RENT_MECH] + counts[RENT_EBIKE]).astype(int),
+        "bounces": bounces,
+        "expected": expected.astype(float),
+    }, index=pd.Index(stations, name="station_id"))
+    out["excess"] = out["bounces"] - out["expected"]
+    out["p_value"] = [_poisson_sf(int(b), float(e))
+                      for b, e in zip(out["bounces"], out["expected"])]
+    out = (out.reset_index()
+           .sort_values("station_id", kind="stable")
+           .sort_values("excess", ascending=False, kind="stable")
+           .sort_values("p_value", kind="stable")
+           .set_index("station_id"))
+    return out[list(SCORE_COLUMNS)]
