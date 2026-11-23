@@ -43,7 +43,7 @@ paths = [config.DATA_DIR / f"backtest_{name}.parquet" for name in REPORT_TABLES]
 if not all(path.is_file() for path in paths):
     ui.page_header("Detector validation")
     st.info("No backtest report yet. From `velib-explorer/`, run "
-            "`python3 -m velib.backtest --save` (about a minute).")
+            "`python3 -m velib.backtest --save` (about five minutes).")
     st.stop()
 
 report = load_report(max(path.stat().st_mtime for path in paths))
@@ -153,6 +153,89 @@ st.dataframe(methods, width="stretch", hide_index=True, column_config={
 st.caption("The dock gap alone is what the detector uses by default. Staleness "
            "on its own does worse than random, and blending it in lowers "
            "precision.")
+
+st.subheader("Every method we tried")
+METHOD_NAMES = {   # backtest.METHODS -> how the page names them
+    "gap only": "Dock gap alone",
+    "combined": "Gap and staleness, half each",
+    "staleness": "Staleness (Kaspi §5.2)",
+    "staleness (K2 rates)": "Staleness, demand from busy hours (K2)",
+    "floor (K3)": "Floor (K3)",
+    "bounce-backs": "Bounce-backs (Kaspi §5.3)",
+}
+LABEL_NAMES = {
+    "disabled now": "Holds a disabled bike",
+    "disabled off the round": "Holds a disabled bike, off the round",
+    "out of service within 1 h": "Stops renting within the hour",
+}
+EXPLORATORY = {"staleness (K2 rates)", "floor (K3)"}
+methods_path = config.DATA_DIR / "backtest_methods.parquet"
+if not methods_path.is_file():
+    st.info("No method comparison yet. From `velib-explorer/`, run "
+            "`python3 -m velib.backtest --save`.")
+else:
+    summary = backtest.summarise_methods(pd.read_parquet(methods_path))
+    summary = summary[summary["method"].isin(METHOD_NAMES)]
+    st.caption(
+        f"Each method picks its top {K} stations at every check, and is scored on "
+        "three questions, each against random stations from the same pool. "
+        "*Off the round* asks whether a method finds what the dispatched round "
+        "misses. *Stops renting* is the fair test for staleness, which can only "
+        "notice a station where nothing gets rented.")
+    from plotly.subplots import make_subplots
+    labels = [lab for lab in backtest.LABELS if lab in set(summary["label"])]
+    order = [m for m in backtest.METHODS if m in set(summary["method"])]
+    fig = make_subplots(rows=1, cols=len(labels), shared_yaxes=True,
+                        horizontal_spacing=0.04,
+                        subplot_titles=[LABEL_NAMES[lab] for lab in labels])
+    for col, label in enumerate(labels, start=1):
+        part = summary[summary["label"] == label].set_index("method").reindex(order)
+        fig.add_trace(go.Bar(
+            y=[METHOD_NAMES[m] for m in order], x=part["lift"], orientation="h",
+            marker=dict(color=[look.fault if v >= 1 else look.past
+                               for v in part["lift"].fillna(0)],
+                        cornerradius=4),
+            customdata=list(zip(100 * part["precision"], 100 * part["random"],
+                                part["hits"], part["picked"])),
+            hovertemplate=("%{y}<br>%{x:.2f}× random<br>"
+                           "%{customdata[0]:.0f}% vs %{customdata[1]:.0f}% random"
+                           "<br>%{customdata[2]} of %{customdata[3]} picks"
+                           "<extra></extra>"),
+            showlegend=False), row=1, col=col)
+        fig.add_vline(x=1.0, line=dict(color=look.text, dash="dot", width=1),
+                      row=1, col=col)
+        fig.update_xaxes(title_text="× random", row=1, col=col, rangemode="tozero")
+    fig.update_yaxes(autorange="reversed")
+    fig.update_layout(height=340, bargap=0.35, margin=dict(l=10, r=10, t=40))
+    ui.chart(fig)
+    st.caption("The dotted line is random. Red bars beat it; grey ones do not. "
+               "Hover a bar for its precision and how many stations it picked.")
+    table = pd.DataFrame({
+        "Method": [METHOD_NAMES[m] for m in summary["method"]],
+        "Label": [LABEL_NAMES[lab] for lab in summary["label"]],
+        "Precision": 100 * summary["precision"],
+        "Random": 100 * summary["random"],
+        "Times random": summary["lift"],
+        "Checks beating random": [f"{a} of {c}" for a, c in
+                                  zip(summary["ahead"], summary["checks"])],
+        "Stations picked": summary["picked"],
+        "Status": ["Exploratory" if m in EXPLORATORY else "Tested"
+                   for m in summary["method"]],
+    })
+    table["_m"] = [order.index(m) for m in summary["method"]]
+    table["_l"] = [labels.index(lab) for lab in summary["label"]]
+    table = table.sort_values(["_l", "_m"]).drop(columns=["_m", "_l"])
+    st.dataframe(table, width="stretch", hide_index=True, column_config={
+        "Precision": st.column_config.NumberColumn(format="%.1f%%"),
+        "Random": st.column_config.NumberColumn(format="%.1f%%"),
+        "Times random": st.column_config.NumberColumn(format="%.2f×"),
+        "Label": st.column_config.TextColumn(width="medium")})
+    st.caption(
+        "Exploratory rows (K2, K3) were built after 1–4 Oct had already been used "
+        "to choose and to confirm, so they can only be confirmed on days collected "
+        "later. The Kaspi-type signals target broken bikes the feed still calls "
+        "available, which Lyon's label cannot see; the blind field walk below is "
+        "their real test.")
 
 left, right = st.columns(2, gap="large")
 with left:
