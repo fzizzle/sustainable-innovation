@@ -765,3 +765,28 @@ three times, so this is exploratory either way. A pass moves staleness toward
 the station panel ("this station may have stopped renting") only after days
 that A1 collects confirm it, with the same rule. A fail drops staleness from
 the ranking for good, closing improvement-plan B2.
+
+## 2026-11-23: staleness on the out-of-service label (K4), FAIL
+
+The pre-registered test above, run once. `k = 20`, 23 cut-offs from 1 Oct 22:00
+to 4 Oct 16:00 UTC (the last cut-offs are left out because their hour runs past
+the data), Lyon.
+
+| Rates | Hits | Precision | Random | Lift | Ahead of random | Pass needs |
+|---|---|---|---|---|---|---|
+| **K2 (≥ 3 bikes, neighbours)** | **4/460** | **0.009** | **0.008** | **1.06** | **3 / 23** | ≥ 1.5 and ≥ 16 / 23 |
+| Shipped default (comparison only) | 4/460 | 0.009 | 0.008 | 1.06 | 3 / 23 | — |
+
+**Verdict: FAIL.** Staleness does not pick out stations that are about to stop
+renting. Under 1% of open Lyon stations go out of service in any given hour, so
+the test is thin: 4 hits in 460 picks. Even so, the stalest stations go out at
+about the rate of any open station, and at 20 of 23 cut-offs they did no better
+than random. The K2 rates change which stations are stalest a little, not the
+result.
+
+**Consequence for B2.** Staleness has now failed on both labels: the per-bike
+one (Lyon's disabled count, below random at every reading) and the one fitted
+to what §5.2 really detects. By the pre-registered rule it leaves the ranking.
+It stays in the code as a comparison baseline and as context in the station
+panel. Removing the analyst-mode weight slider is a product change, left for
+the project owner to decide.
