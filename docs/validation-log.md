@@ -846,7 +846,7 @@ its top 20 at each of 24 three-hourly cut-offs (23 for the one-hour label),
 and random is the base rate of the same pool. Pooled over cut-offs; lift is
 hits over the hits random would expect from the same picks.
 
-| Method | Disabled now | Disabled off the round | Stops renting within 1 h |
+| Method | Disabled now | Disabled off the round | Whole station breaks down within 1 h |
 |---|---|---|---|
 | Dock gap alone | **90.8% (2.23×)**, 24 / 24 | **90.6% (2.27×)**, 24 / 24 | 0.4% (0.56×) |
 | Gap and staleness, half each | 56.5% (1.38×), 22 / 24 | 53.5% (1.34×), 20 / 24 | 0.9% (1.11×) |

@@ -35,9 +35,9 @@ QUESTIONS = {   # label -> (question, what it rests on, axis ceiling)
                                "The same count, among stations the round leaves out.",
                                1.0),
     "out of service within 1 h": (
-        "Does the station stop renting within the hour?",
-        "The fair test for staleness. Under 1 station in 100 does, so each "
-        "method has only a handful of hits.", 0.04),
+        "Is the whole station about to break down?",
+        "A hit: the station stops renting or goes dark (no bikes, no free docks) "
+        "within the next hour. Under 1 station in 100 does, so hits are few.", 0.04),
 }
 
 
@@ -233,7 +233,7 @@ METHOD_NAMES = {   # backtest.METHODS -> how the page names them
 LABEL_NAMES = {
     "disabled now": "Holds a disabled bike",
     "disabled off the round": "Holds a disabled bike, off the round",
-    "out of service within 1 h": "Stops renting within the hour",
+    "out of service within 1 h": "Whole station breaks down within the hour",
 }
 EXPLORATORY = {"staleness (K2 rates)", "floor (K3)"}
 methods_path = config.DATA_DIR / "backtest_methods.parquet"
@@ -251,9 +251,12 @@ elif methods_path.is_file():
     st.caption(
         f"Each method picks its top {K} stations at every check, and is scored on "
         "three questions, each against random stations from the same pool. "
-        "*Off the round* asks whether a method finds what the dispatched round "
-        "misses. *Stops renting* is the fair test for staleness, which can only "
-        "notice a station where nothing gets rented.")
+        "Two questions are drawn below: does a method find stations holding a "
+        "broken bike, and does it find whole stations about to break down. The "
+        "table adds a third, *off the round*: does it find what the dispatched "
+        "round misses. The breakdown question is the fair test for staleness: "
+        "time without a rental can only notice a station where nothing at all "
+        "gets rented, not one broken bike among working ones.")
     labels = [lab for lab in backtest.LABELS if lab in set(summary["label"])]
     order = [m for m in backtest.METHODS if m in set(summary["method"])]
     # "Off the round" is drawn only in the table: the round holds 4-9 of about
