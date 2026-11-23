@@ -736,3 +736,32 @@ shown only to prove that. They are not a second chance to pass.
 A note on the rise proxy: the share of off-round stations whose disabled
 count rises within 6 hours runs from about 0.10 at night to 0.87 at midday.
 It mostly tracks the daily cycle, which makes it a weak test.
+
+## 2026-11-23: staleness on a label that can see it (K4), pre-registered
+
+Written and committed before any run of `velib.backtest.score_outage`. The
+plan is `docs/superpowers/plans/2026-11-23-kaspi-implementation.md`, Task 4.
+
+**Why a new label.** Staleness is Kaspi, Raviv & Tzur's §5.2 add-on: time
+without a rental at a station that still has bikes. It fires only when nothing
+at a station gets rented, so what it can detect is a station that has stopped
+working, not one broken bike among working ones. Lyon's disabled count cannot
+score that. The fair label is `validate.goes_out_of_service`: among stations
+renting and not dark at the cut-off, those that stop renting or go dark within
+the next hour.
+
+**What is scored.** At each 3-hour cut-off from 1 Oct 22:00 UTC whose hour fits
+in the data, the top 20 open stations by staleness, with the K2 rates
+(`demand.kaspi_rates`: exposure only while ≥ 3 bikes, neighbour prior within
+400 m). Random is the share of all labelled open stations that go out. The
+shipped default rates are run beside it for comparison only; they do not
+decide.
+
+**Pass** if the pooled lift (pooled hits ÷ pooled picks ÷ mean random) is
+≥ 1.5 **and** staleness beats random at ≥ 2/3 of cut-offs.
+
+**Status of the result.** 1–4 Oct has already been used to choose and confirm
+three times, so this is exploratory either way. A pass moves staleness toward
+the station panel ("this station may have stopped renting") only after days
+that A1 collects confirm it, with the same rule. A fail drops staleness from
+the ranking for good, closing improvement-plan B2.

@@ -214,3 +214,27 @@ def test_rise_is_unknown_when_the_horizon_runs_past_the_data():
     out = score_bounce(bounce_rows())
     assert pd.isna(out.iloc[0]["rise_hits"])
     assert pd.isna(out.iloc[0]["rise_random"])
+
+
+def outage_rows():
+    """`quiet` holds bikes nobody rents and stops renting after the cut-off;
+    `busy` rents every few minutes and stays open."""
+    rows = []
+    bikes = 18
+    for m in range(0, 121, 2):
+        if m % 4 == 0 and m <= 60:
+            bikes -= 1
+        rows.append(snap(m, "quiet", docks=13, disabled=0, is_renting=m <= 70))
+        rows.append(snap(m, "busy", docks=20 - bikes, bikes=bikes, disabled=0))
+    return pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+
+
+def test_outage_scorer_counts_stale_stations_that_stop_renting():
+    snaps = outage_rows()
+    for rates in ("default", "kaspi"):
+        out = backtest.score_outage(
+            snaps, rentals.infer_events(snaps),
+            [pd.Timestamp(T0 + timedelta(minutes=60))], k=1, rates=rates)
+        assert list(out.columns) == list(backtest.OUTAGE_COLUMNS)
+        row = out.iloc[0]
+        assert (row["picked"], row["hits"], row["random"]) == (1, 1, 0.5), rates

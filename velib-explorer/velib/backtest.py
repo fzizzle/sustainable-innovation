@@ -212,6 +212,59 @@ def score_bounce(snapshots, events, cutoffs, k=20,
     return pd.DataFrame(rows, columns=list(BOUNCE_COLUMNS))
 
 
+OUTAGE_COLUMNS = ("cutoff", "picked", "hits", "random")
+OUTAGE_HORIZON = pd.Timedelta(hours=1)
+
+
+def _rates_at(seen, past, rates, alpha):
+    """The staleness rate lookup as of a cut-off: "default" is the shipped
+    estimate, "kaspi" the K2 one (>= 3 bikes, neighbour prior)."""
+    if rates == "kaspi":
+        return demand.kaspi_rates(past, seen, alpha=alpha)
+    if rates == "default":
+        return demand.rate_lookup(demand.estimate_rates(past, alpha=alpha))
+    raise ValueError("rates must be 'default' or 'kaspi'")
+
+
+def _open_by_staleness(ranked):
+    """Renting, not dark stations ordered by staleness, ties by station_id."""
+    open_rows = ranked[~detect.is_out_of_service(ranked)]
+    return (open_rows.sort_values("station_id", kind="stable")
+            .sort_values("staleness", ascending=False, kind="stable"))
+
+
+def score_outage(snapshots, events, cutoffs, k=20, rates="default",
+                 horizon=OUTAGE_HORIZON, alpha=demand.DEFAULT_ALPHA):
+    """K4: the top k open stations by staleness, scored on whether they stop
+    renting or go dark within `horizon` (validate.goes_out_of_service), against
+    the share of all labelled open stations that do. A cut-off whose horizon
+    runs past the data is skipped."""
+    last_ts = snapshots["ts"].max() if not snapshots.empty else None
+    rows = []
+    for cutoff in cutoffs:
+        if last_ts is None or cutoff + horizon > last_ts:
+            continue
+        seen = snapshots[snapshots["ts"] <= cutoff]
+        if seen.empty:
+            continue
+        past = events[events["t_end"] <= cutoff]
+        lookup = _rates_at(seen, past, rates, alpha)
+        ranked = detect.rank_stations(seen, past, lookup, weight_gap=0.0)
+        label = validate.goes_out_of_service(snapshots, cutoff, horizon)
+        truth = dict(zip(label["station_id"], label["goes_out"]))
+        ordered = _open_by_staleness(ranked)
+        ordered = ordered[ordered["station_id"].isin(truth)]
+        top = ordered["station_id"].head(k).tolist()
+        population = label[label["station_id"].isin(ordered["station_id"])]
+        rows.append({
+            "cutoff": cutoff, "picked": len(top),
+            "hits": sum(bool(truth[s]) for s in top),
+            "random": (float(population["goes_out"].mean())
+                       if not population.empty else float("nan")),
+        })
+    return pd.DataFrame(rows, columns=list(OUTAGE_COLUMNS))
+
+
 def save_report(snapshots, events, directory=config.DATA_DIR, freq="3h",
                 sweep_freq="6h", warmup=WARMUP, weights=SWEEP_WEIGHTS, k=20):
     """Write the four tables the validation page reads; return their paths."""

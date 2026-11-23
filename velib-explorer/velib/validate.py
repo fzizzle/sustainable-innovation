@@ -174,3 +174,38 @@ def disabled_rises(snapshots, cutoff, horizon):
         return pd.DataFrame(columns=columns)
     rises = after[both].astype(float) > before[both].astype(float)
     return pd.DataFrame({"station_id": list(both), "rises": rises.tolist()})[columns]
+
+
+def goes_out_of_service(snapshots, cutoff, horizon=pd.Timedelta(hours=1)):
+    """
+    Whether each station stops renting or goes dark within `horizon` after
+    `cutoff`: the label that is fair to staleness (K4). Kaspi's section 5.2
+    add-on fires when nothing at a station gets rented, so what it can detect
+    is a station that has stopped working, not one broken bike.
+
+    The population is stations renting and not dark (zero bikes and zero free
+    docks with positive capacity) at their last poll at or before `cutoff`.
+    `goes_out` is True if any poll in (cutoff, cutoff + horizon] is not renting
+    or dark. A station with no poll in the horizon is left out: unknown is not
+    "stayed open". Reads only is_renting and the counts, never the disabled
+    columns, but it reads the future, so it lives here with the other labels.
+    """
+    columns = ["station_id", "goes_out"]
+    if snapshots.empty:
+        return pd.DataFrame(columns=columns)
+    cutoff = pd.Timestamp(cutoff)
+    ordered = snapshots.sort_values("ts")
+
+    def out_of_service(frame):
+        dark = ((frame["bikes"].fillna(-1) == 0) & (frame["docks_free"].fillna(-1) == 0)
+                & (frame["capacity"].fillna(0) > 0))
+        return ~frame["is_renting"].fillna(False).astype(bool) | dark.astype(bool)
+
+    before = ordered[ordered["ts"] <= cutoff].drop_duplicates("station_id", keep="last")
+    open_ids = before.loc[~out_of_service(before), "station_id"]
+    window = ordered[(ordered["ts"] > cutoff) & (ordered["ts"] <= cutoff + horizon)
+                     & ordered["station_id"].isin(open_ids)]
+    if window.empty:
+        return pd.DataFrame(columns=columns)
+    goes = window.assign(_out=out_of_service(window)).groupby("station_id")["_out"].any()
+    return pd.DataFrame({"station_id": goes.index, "goes_out": goes.astype(bool).to_numpy()})
