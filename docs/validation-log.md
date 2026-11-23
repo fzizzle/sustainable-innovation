@@ -660,3 +660,46 @@ smaller W, then the shorter look-back.
 Otherwise **NO-GO**. The result is logged below either way. A GO adds the
 signal as context only (a station-panel card and a watch list). It does not
 change the dispatch rule until a held-out check (plan A2) passes.
+
+## 2026-11-23: bounce-back signal, NO-GO on 3–4 Oct
+
+The pre-registered test above, run once per configuration on the choose half
+and once on the confirm half. `k = 20`, 3-hour cut-offs, Lyon.
+
+**Choose half (1 Oct 22:00 – 2 Oct 23:59 UTC, 9 cut-offs).**
+
+| W | Look-back | Off-round hits | Precision | Random | Lift | Ahead of random | Rise lift |
+|---|---|---|---|---|---|---|---|
+| 2 min | 6 h | 88/180 | 0.489 | 0.399 | 1.23 | 7 / 9 | 1.08 |
+| 2 min | 24 h | 84/180 | 0.467 | 0.399 | 1.17 | 7 / 9 | 1.05 |
+| **3 min** | **24 h** | **97/180** | **0.539** | **0.399** | **1.35** | **9 / 9** | 1.02 |
+| 3 min | 6 h | 88/180 | 0.489 | 0.399 | 1.23 | 7 / 9 | 1.11 |
+| 5 min | 6 h | 86/180 | 0.478 | 0.399 | 1.20 | 6 / 9 | 1.10 |
+| 5 min | 24 h | 90/180 | 0.500 | 0.399 | 1.25 | 7 / 9 | 0.94 |
+
+Chosen: W = 3 min, 24 h look-back.
+
+**Confirm half (3 Oct 00:00 – 4 Oct 19:10 UTC, 15 cut-offs), run once.**
+
+| Measure | Result | GO needs |
+|---|---|---|
+| Pooled off-round precision | 137/300 = 0.457, against random 0.396 | — |
+| Pooled off-round lift | **1.15** | ≥ 1.25 |
+| Ahead of random | 12 / 15 cut-offs | ≥ 10 / 15 |
+| Pooled rise lift | 93/260 = 0.358, against 0.425 → **0.84** | ≥ 1.5 |
+
+**Verdict: NO-GO.** Rule (a) fails on lift and rule (b) fails outright.
+Bounce-backs stay out of the app.
+
+What it means:
+- Off the round, stations that bounce more than chance hold a disabled bike a
+  little more often than random (about 1.15–1.35×). The edge is too small to
+  send anyone, and it shrank from the choose half to the confirm half.
+- A bounce excess does not predict that a station's disabled count rises in
+  the next 6 hours. It scored below random.
+- Hits are nearly flat across cut-offs (often 9 of 20). With a 24-hour
+  look-back the same stations stay on top for many cut-offs, so the 15
+  confirm cut-offs are far from 15 independent checks.
+- The test cannot see the case bounce-back was meant for (a broken bike the
+  feed still counts as available). Lyon cannot label it. It stays open for
+  the blind field walk, but there is no backtest case for it.
