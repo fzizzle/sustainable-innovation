@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from velib import bounce, config, demand, detect, poller, rentals, validate
+from velib import bounce, config, demand, detect, floor, poller, rentals, validate
 
 COLUMNS = ("cutoff", "combined", "gap only", "staleness only", "random")
 # Enough history before the first cut-off for rates to mean something.
@@ -212,9 +212,205 @@ def score_bounce(snapshots, events, cutoffs, k=20,
     return pd.DataFrame(rows, columns=list(BOUNCE_COLUMNS))
 
 
+OUTAGE_COLUMNS = ("cutoff", "picked", "hits", "random")
+OUTAGE_HORIZON = pd.Timedelta(hours=1)
+
+
+def _rates_at(seen, past, rates, alpha):
+    """The staleness rate lookup as of a cut-off: "default" is the shipped
+    estimate, "kaspi" the K2 one (>= 3 bikes, neighbour prior)."""
+    if rates == "kaspi":
+        return demand.kaspi_rates(past, seen, alpha=alpha)
+    if rates == "default":
+        return demand.rate_lookup(demand.estimate_rates(past, alpha=alpha))
+    raise ValueError("rates must be 'default' or 'kaspi'")
+
+
+def _open_by_staleness(ranked):
+    """Renting, not dark stations ordered by staleness, ties by station_id."""
+    open_rows = ranked[~detect.is_out_of_service(ranked)]
+    return (open_rows.sort_values("station_id", kind="stable")
+            .sort_values("staleness", ascending=False, kind="stable"))
+
+
+def score_outage(snapshots, events, cutoffs, k=20, rates="default",
+                 horizon=OUTAGE_HORIZON, alpha=demand.DEFAULT_ALPHA):
+    """K4: the top k open stations by staleness, scored on whether they stop
+    renting or go dark within `horizon` (validate.goes_out_of_service), against
+    the share of all labelled open stations that do. A cut-off whose horizon
+    runs past the data is skipped."""
+    last_ts = snapshots["ts"].max() if not snapshots.empty else None
+    rows = []
+    for cutoff in cutoffs:
+        if last_ts is None or cutoff + horizon > last_ts:
+            continue
+        seen = snapshots[snapshots["ts"] <= cutoff]
+        if seen.empty:
+            continue
+        past = events[events["t_end"] <= cutoff]
+        lookup = _rates_at(seen, past, rates, alpha)
+        ranked = detect.rank_stations(seen, past, lookup, weight_gap=0.0)
+        label = validate.goes_out_of_service(snapshots, cutoff, horizon)
+        truth = dict(zip(label["station_id"], label["goes_out"]))
+        ordered = _open_by_staleness(ranked)
+        ordered = ordered[ordered["station_id"].isin(truth)]
+        top = ordered["station_id"].head(k).tolist()
+        population = label[label["station_id"].isin(ordered["station_id"])]
+        rows.append({
+            "cutoff": cutoff, "picked": len(top),
+            "hits": sum(bool(truth[s]) for s in top),
+            "random": (float(population["goes_out"].mean())
+                       if not population.empty else float("nan")),
+        })
+    return pd.DataFrame(rows, columns=list(OUTAGE_COLUMNS))
+
+
+METHOD_COLUMNS = ("cutoff", "method", "label", "picked", "hits", "random")
+# Every way of choosing stations this project has tried, in the order the page
+# shows them. The K2 and K3 rows are exploratory: 1-4 Oct chose and confirmed
+# three things before they existed.
+METHODS = (
+    "gap only", "combined", "staleness", "staleness (K2 rates)",
+    "floor (K3)", "bounce-backs",
+)
+LABELS = ("disabled now", "disabled off the round", "out of service within 1 h")
+
+
+def _order(frame, column):
+    return (frame.sort_values("station_id", kind="stable")
+            .sort_values(column, ascending=False, kind="stable")["station_id"]
+            .tolist())
+
+
+def _method_orders(seen, past, cutoff, alpha):
+    """Each method's stations as of `cutoff`, best first, plus the certainty
+    frame the round is built from. Nothing here reads a label."""
+    lookup = demand.rate_lookup(demand.estimate_rates(past, alpha=alpha))
+    ranked = detect.rank_stations(seen, past, lookup, weight_gap=0.5)
+    ranked = ranked.assign(
+        _gap=_gap(ranked),
+        _combined=0.5 * _gap(ranked) + 0.5 * ranked["staleness"] * ranked["suspect_bikes"])
+    kaspi = detect.rank_stations(seen, past, demand.kaspi_rates(past, seen, alpha=alpha),
+                                 weight_gap=0.0)
+    by_type = {kind: demand.kaspi_rates(past, seen, bike_type=kind, alpha=alpha)
+               for kind in floor.BIKE_TYPES}
+    floors = floor.floor_scores(past, cutoff, by_type)
+    bounces = bounce.bounce_scores(seen, cutoff, lookback=bounce.DEFAULT_LOOKBACK,
+                                   window_min=bounce.DEFAULT_WINDOW_MIN)
+    orders = {
+        "gap only": _order(ranked, "_gap"),
+        "combined": _order(ranked, "_combined"),
+        "staleness": _order(ranked, "staleness"),
+        "staleness (K2 rates)": _order(kaspi, "staleness"),
+        "floor (K3)": floors.index[floors["expected_unusable"] > 0].tolist(),
+        "bounce-backs": bounces.index[bounces["bounces"] >= 1].tolist(),
+    }
+    frame = detect.certainty_frame(seen, past, lookup, weight_gap=1.0,
+                                   persist_gap=detect.DEFAULT_MIN_DOCKS)
+    return orders, frame
+
+
+def compare_methods(snapshots, events, cutoffs, k=20, horizon=OUTAGE_HORIZON,
+                    alpha=demand.DEFAULT_ALPHA):
+    """
+    Every method on every label, one row per (cut-off, method, label).
+
+    Each method picks its top k among the label's population, and `random` is
+    that population's base rate, so a method and random always compete over
+    the same stations:
+      - "disabled now": open (renting, not dark) stations with a known
+        disabled count at the cut-off;
+      - "disabled off the round": the same, among round candidates that the
+        dispatched round leaves out, which is where a second signal must earn
+        its place;
+      - "out of service within 1 h": open stations that stop renting or go dark
+        within `horizon` (validate.goes_out_of_service); skipped at a cut-off
+        whose horizon runs past the data.
+    A method with fewer than k eligible stations (floor, bounce-backs) picks
+    what it has; `picked` says how many.
+    """
+    last_ts = snapshots["ts"].max() if not snapshots.empty else None
+    rows = []
+    for cutoff in cutoffs:
+        seen = snapshots[snapshots["ts"] <= cutoff]
+        past = events[events["t_end"] <= cutoff]
+        if seen.empty:
+            continue
+        orders, frame = _method_orders(seen, past, cutoff, alpha)
+        open_ids = set(frame.loc[~detect.is_out_of_service(frame), "station_id"])
+        on_round = set(detect.dispatch_round(
+            frame, min_persist=detect.DEFAULT_MIN_PERSIST,
+            min_docks=detect.DEFAULT_MIN_DOCKS)["station_id"])
+        off_ids = set(detect.round_candidates(frame)["station_id"]) - on_round
+
+        disabled = validate.label_stations(seen)
+        disabled = dict(zip(disabled["station_id"], disabled["has_disabled"]))
+        truths = {
+            "disabled now": {s: v for s, v in disabled.items() if s in open_ids},
+            "disabled off the round": {s: v for s, v in disabled.items()
+                                       if s in off_ids},
+        }
+        if cutoff + horizon <= last_ts:
+            out = validate.goes_out_of_service(snapshots, cutoff, horizon)
+            truths["out of service within 1 h"] = dict(
+                zip(out["station_id"], out["goes_out"]))
+        for label in LABELS:
+            truth = truths.get(label)
+            if not truth:
+                continue
+            base = sum(bool(v) for v in truth.values()) / len(truth)
+            for method in METHODS:
+                top = [s for s in orders[method] if s in truth][:k]
+                rows.append({"cutoff": cutoff, "method": method, "label": label,
+                             "picked": len(top),
+                             "hits": sum(bool(truth[s]) for s in top),
+                             "random": base})
+    return pd.DataFrame(rows, columns=list(METHOD_COLUMNS))
+
+
+SUMMARY_COLUMNS = ("method", "label", "picked", "hits", "precision", "random",
+                   "lift", "lift_low", "lift_high", "ahead", "checks")
+
+
+def _poisson_interval(hits, level=0.95):
+    """Exact (Garwood) interval on a Poisson count."""
+    from scipy.stats import chi2
+
+    tail = (1 - level) / 2
+    low = 0.0 if hits == 0 else chi2.ppf(tail, 2 * hits) / 2
+    return float(low), float(chi2.ppf(1 - tail, 2 * hits + 2) / 2)
+
+
+def summarise_methods(table):
+    """Pool each (method, label) over cut-offs: precision is pooled hits over
+    pooled picks, random the picks-weighted base rate, and lift the hits over
+    the hits random would expect from the same picks. `ahead` counts cut-offs
+    where the method beat random; `checks` those where it picked anything.
+    `lift_low`/`lift_high` are a 95% interval: the exact Poisson interval on
+    the hits over the expected hits. Checks are not independent (a broken bike
+    stays broken across several), so it is narrower than the truth."""
+    rows = []
+    for (method, label), group in table.groupby(["method", "label"], sort=False):
+        used = group[group["picked"] > 0]
+        picked, hits = int(used["picked"].sum()), int(used["hits"].sum())
+        expected = float((used["picked"] * used["random"]).sum())
+        low, high = _poisson_interval(hits)
+        rows.append({
+            "method": method, "label": label, "picked": picked, "hits": hits,
+            "precision": hits / picked if picked else float("nan"),
+            "random": expected / picked if picked else float("nan"),
+            "lift": hits / expected if expected > 0 else float("nan"),
+            "lift_low": low / expected if expected > 0 else float("nan"),
+            "lift_high": high / expected if expected > 0 else float("nan"),
+            "ahead": int((used["hits"] / used["picked"] > used["random"]).sum()),
+            "checks": int(len(used)),
+        })
+    return pd.DataFrame(rows, columns=list(SUMMARY_COLUMNS))
+
+
 def save_report(snapshots, events, directory=config.DATA_DIR, freq="3h",
                 sweep_freq="6h", warmup=WARMUP, weights=SWEEP_WEIGHTS, k=20):
-    """Write the four tables the validation page reads; return their paths."""
+    """Write the tables the validation page reads; return their paths."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     start, end = snapshots["ts"].min() + warmup, snapshots["ts"].max()
@@ -226,6 +422,7 @@ def save_report(snapshots, events, directory=config.DATA_DIR, freq="3h",
             snapshots, events, pd.date_range(start, end, freq=sweep_freq),
             weights=weights, k=k),
         "dispatch": score_dispatch(snapshots, events, grid),
+        "methods": compare_methods(snapshots, events, grid, k=k),
     }
     paths = {}
     for name, table in tables.items():

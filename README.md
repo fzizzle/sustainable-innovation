@@ -53,6 +53,15 @@ rows are 24-check means.
 
 ![Detector validation: precision at each of 24 checks over 2–4 Oct, the dock gap far above random](docs/images/validation.png)
 
+**Every method we tried, side by side.** The validation page scores each
+method's top 20 on three questions, each against random stations from the same
+pool. On Lyon's label the dock gap alone reaches 91% (2.2× random). Bounce-backs
+reach 49% (1.2×). The blend reaches 57% (1.4×). Staleness (19%, 0.5×) and the
+floor signal (29%, 0.7×) sit below random, as expected for signals that target
+broken bikes the feed still shows as available, which Lyon does not label. The
+blind field walk now carries those signals so that they can be tested where
+they aim.
+
 Ordering the round by the size of the gap, rather than by a blended score,
 reaches about **13% more disabled bikes per round**. That ordering choice was
 made on 1–2 Oct and confirmed on 3–4 Oct. All results, including the ones that
@@ -155,6 +164,24 @@ Nobody archived Vélib' between April 2021 and December 2025, and that gap
 cannot be filled. Paris data covers the dense centre, roughly the 1st to 11th
 arrondissements and 292 stations. Lyon is not clipped, because it is the
 validation city.
+
+## Prior work, and what is new here
+
+The closest published method is Kaspi, Raviv & Tzur, "Detection of unusable bicycles in bike-sharing systems", *Omega* 65 (2016) 10–16, doi:10.1016/j.omega.2015.12.003. Its core idea updates each bike's
+chance of being unusable every time a rental passes over it, which needs bike
+and dock IDs on every trip. The open feed has only station counts, so that core
+method cannot run here. What this project calls *staleness* is the paper's
+§5.2 add-on (time without a rental at a station that still has bikes), and
+*bounce-backs* are its §5.3; both are logged in the
+[validation log](docs/validation-log.md#2026-11-23-bounce-back-signal-no-go-on-34-oct),
+and neither has passed. The *floor* signal is the nearest count-level version of
+the core idea: bikes a station keeps falling to and stopping at while renters
+keep arriving.
+
+The paper was tested only in simulation: the operators the authors contacted
+had no ground truth. This project scores against a real published label
+(Lyon's disabled-bike count) and has a blind field walk ready for Paris. We
+found no published method that works from open station counts alone.
 
 ## Honest limits
 

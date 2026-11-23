@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
+import pytest
 
 from velib import backtest, detect, feeds, rentals
 
@@ -85,7 +86,7 @@ def test_the_report_is_saved_where_the_page_reads_it(tmp_path):
     paths = backtest.save_report(snaps, events, tmp_path, freq="30min",
                                  sweep_freq="30min", warmup=pd.Timedelta(0),
                                  weights=(0.0, 1.0), k=1)
-    assert set(paths) == {"cutoffs", "orderings", "sweep", "dispatch"}
+    assert set(paths) == {"cutoffs", "orderings", "sweep", "dispatch", "methods"}
     assert paths["dispatch"].name == "backtest_dispatch.parquet"
     for path in paths.values():
         assert path.parent == tmp_path and not pd.read_parquet(path).empty
@@ -214,3 +215,113 @@ def test_rise_is_unknown_when_the_horizon_runs_past_the_data():
     out = score_bounce(bounce_rows())
     assert pd.isna(out.iloc[0]["rise_hits"])
     assert pd.isna(out.iloc[0]["rise_random"])
+
+
+def outage_rows():
+    """`quiet` holds bikes nobody rents and stops renting after the cut-off;
+    `busy` rents every few minutes and stays open."""
+    rows = []
+    bikes = 18
+    for m in range(0, 121, 2):
+        if m % 4 == 0 and m <= 60:
+            bikes -= 1
+        rows.append(snap(m, "quiet", docks=13, disabled=0, is_renting=m <= 70))
+        rows.append(snap(m, "busy", docks=20 - bikes, bikes=bikes, disabled=0))
+    return pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+
+
+def test_outage_scorer_counts_stale_stations_that_stop_renting():
+    snaps = outage_rows()
+    for rates in ("default", "kaspi"):
+        out = backtest.score_outage(
+            snaps, rentals.infer_events(snaps),
+            [pd.Timestamp(T0 + timedelta(minutes=60))], k=1, rates=rates)
+        assert list(out.columns) == list(backtest.OUTAGE_COLUMNS)
+        row = out.iloc[0]
+        assert (row["picked"], row["hits"], row["random"]) == (1, 1, 0.5), rates
+
+
+# --- Every method, side by side ------------------------------------------------
+
+def method_rows():
+    """`broken` has a 3-dock gap and 3 disabled bikes; `ok` is fine; `closing`
+    stops renting 30 minutes after the cut-off."""
+    rows = []
+    for m in range(0, 121, 10):
+        rows.append(snap(m, "broken", docks=10, disabled=3))
+        rows.append(snap(m, "ok", docks=13, disabled=0))
+        rows.append(snap(m, "closing", docks=13, disabled=0, is_renting=m < 80))
+    snaps = pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+    return snaps, rentals.infer_events(snaps)
+
+
+def compare(k=1):
+    snaps, events = method_rows()
+    return backtest.compare_methods(
+        snaps, events, [pd.Timestamp(T0 + timedelta(minutes=50))], k=k)
+
+
+def test_every_method_is_scored_on_every_label():
+    out = compare()
+    assert list(out.columns) == list(backtest.METHOD_COLUMNS)
+    pairs = set(zip(out["method"], out["label"]))
+    assert pairs == {(m, lab) for m in backtest.METHODS for lab in backtest.LABELS}
+
+
+def test_random_is_the_base_rate_of_each_labels_population():
+    out = compare()
+    random = out.groupby("label")["random"].first()
+    assert random["disabled now"] == pytest.approx(1 / 3)
+    assert random["out of service within 1 h"] == pytest.approx(1 / 3)
+
+
+def test_the_gap_finds_the_disabled_station():
+    out = compare().set_index(["method", "label"])
+    row = out.loc[("gap only", "disabled now")]
+    assert (row["picked"], row["hits"]) == (1, 1)
+
+
+def test_methods_cannot_see_after_their_cutoff():
+    snaps, events = method_rows()
+    cutoff = pd.Timestamp(T0 + timedelta(minutes=50))
+    later = snaps.copy()
+    later.loc[later["ts"] > cutoff, "docks_free"] = 0
+    a = backtest.compare_methods(snaps, events, [cutoff], k=1)
+    b = backtest.compare_methods(later, rentals.infer_events(later), [cutoff], k=1)
+    keep = a["label"] == "disabled now"
+    pd.testing.assert_frame_equal(a[keep].reset_index(drop=True),
+                                  b[keep].reset_index(drop=True))
+
+
+def test_the_summary_pools_hits_over_picks_and_lifts_over_expected_hits():
+    table = pd.DataFrame({
+        "cutoff": [1, 2], "method": ["gap only"] * 2, "label": ["disabled now"] * 2,
+        "picked": [10, 20], "hits": [5, 15], "random": [0.25, 0.5]})
+    out = backtest.summarise_methods(table).set_index(["method", "label"])
+    row = out.loc[("gap only", "disabled now")]
+    assert row["precision"] == pytest.approx(20 / 30)
+    assert row["lift"] == pytest.approx(20 / (2.5 + 10))
+    assert row["ahead"] == 2 and row["checks"] == 2
+
+
+def test_the_comparison_is_saved_with_the_report(tmp_path):
+    snaps, events = method_rows()
+    paths = backtest.save_report(snaps, events, directory=tmp_path,
+                                 freq="30min", sweep_freq="30min",
+                                 warmup=pd.Timedelta(minutes=30), k=1)
+    assert paths["methods"].name == "backtest_methods.parquet"
+    assert set(pd.read_parquet(paths["methods"])["method"]) == set(backtest.METHODS)
+
+
+def test_the_summary_gives_a_95_percent_interval_on_lift():
+    """Few hits mean a wide interval: the chart must show that 2 hits in 460
+    is not the same evidence as 436 in 480. Exact Poisson interval on the hits,
+    divided by the hits random would expect."""
+    table = pd.DataFrame({
+        "cutoff": [1, 1], "method": ["a", "b"], "label": ["x", "x"],
+        "picked": [100, 100], "hits": [80, 2], "random": [0.4, 0.01]})
+    out = backtest.summarise_methods(table).set_index("method")
+    assert out.loc["a", "lift_low"] < out.loc["a", "lift"] < out.loc["a", "lift_high"]
+    assert out.loc["a", "lift_high"] - out.loc["a", "lift_low"] < 1.0
+    assert out.loc["b", "lift_low"] < 0.5 and out.loc["b", "lift_high"] > 5
+    assert out.loc["b", "lift_low"] == pytest.approx(0.2422, abs=1e-3)

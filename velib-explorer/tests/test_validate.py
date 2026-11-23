@@ -258,3 +258,20 @@ def test_disabled_rises_skips_unknown_stations():
     out = validate.disabled_rises(snaps, pd.Timestamp(T0), pd.Timedelta(hours=6))
     assert out["station_id"].tolist() == ["b"]
     assert out["rises"].tolist() == [False]
+
+
+def test_out_of_service_label_sees_stations_that_stop_renting_or_go_dark():
+    """K4: the label fair to staleness. Among stations renting and not dark at
+    the cut-off, which stop renting or go dark within the hour."""
+    rows = []
+    for m in (0, 30, 120):
+        rows.append(snap(m, "ok"))
+        rows.append(snap(m, "stops", is_renting=m == 0))
+        rows.append(snap(m, "dark", bikes=0 if m else 7, docks=0 if m else 13))
+        rows.append(snap(m, "closed", is_renting=False))
+        rows.append(snap(m, "late", is_renting=m < 120))
+    rows.append(snap(0, "gone"))
+    out = validate.goes_out_of_service(frame(rows), cutoff=T0,
+                                       horizon=pd.Timedelta(hours=1))
+    got = dict(zip(out["station_id"], out["goes_out"]))
+    assert got == {"ok": False, "stops": True, "dark": True, "late": False}

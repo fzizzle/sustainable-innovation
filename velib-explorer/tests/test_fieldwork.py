@@ -343,3 +343,91 @@ def test_scoring_matches_float_string_station_codes_from_spreadsheets():
     assert fieldwork._norm_id("2012.0") == "2012"
     assert fieldwork._norm_id("01001") == "01001"
     assert fieldwork._norm_id("2012.5") == "2012.5"
+
+
+# --- K1: Kaspi-type signals on the blind walk --------------------------------
+
+def kaspi_groups():
+    base = ranked()
+    # Staleness picks the bottom of the round first; floor overlaps the top.
+    stale = base.iloc[::-1].reset_index(drop=True)
+    floor = base.iloc[[0, 1, 20, 21, 22, 23, 24]].reset_index(drop=True)
+    return {"staleness": stale, "floor": floor}
+
+
+def test_extra_groups_take_their_own_top_stations_off_the_round():
+    sheet, key = fieldwork.build_walk(ranked(), n_top=10, n_control=10, seed=1,
+                                      extra=kaspi_groups(), n_extra=5)
+    counts = key["group"].value_counts().to_dict()
+    assert counts == {"top": 10, "staleness": 5, "floor": 5, "control": 10}
+    assert key["station_id"].is_unique, "no station is walked twice"
+    assert set(key.loc[key["group"] == "staleness", "station_id"]) == {
+        "S039", "S038", "S037", "S036", "S035"}
+    assert set(key.loc[key["group"] == "floor", "station_id"]) == {
+        "S020", "S021", "S022", "S023", "S024"}
+    assert len(sheet) == 30
+
+
+def test_the_sheet_records_each_fault_and_whether_the_app_showed_the_bike():
+    sheet, _ = fieldwork.build_walk(ranked(), seed=1, extra=kaspi_groups())
+    assert {"fault_type", "shown_available"} <= set(sheet.columns)
+    assert "group" not in sheet.columns
+
+
+def test_each_group_is_scored_against_the_controls():
+    _, key = fieldwork.build_walk(ranked(), n_top=2, n_control=2, seed=1,
+                                  extra=kaspi_groups(), n_extra=2)
+    groups = key.set_index("walk_id")["group"].to_dict()
+    results = key[["walk_id"]].copy()
+    hit = {"top": 1, "staleness": 1, "floor": 0, "control": 0}
+    results["fault_found"] = [hit[groups[w]] for w in results["walk_id"]]
+    out = fieldwork.score_walk(results, key)
+    assert out["groups"]["staleness"]["hit_rate"] == pytest.approx(1.0)
+    assert out["groups"]["floor"]["hit_rate"] == pytest.approx(0.0)
+    assert out["groups"]["control"]["n"] == 2
+    assert out["n_top"] == 2
+
+
+def test_lift_is_against_the_control_rate():
+    _, key = fieldwork.build_walk(ranked(), n_top=2, n_control=4, seed=1,
+                                  extra=kaspi_groups(), n_extra=2)
+    groups = key.set_index("walk_id")["group"].to_dict()
+    seen = {"control": 0}
+    rows = []
+    for w in key["walk_id"]:
+        g = groups[w]
+        if g == "control":
+            seen["control"] += 1
+            rows.append(1 if seen["control"] == 1 else 0)   # 1 of 4 controls
+        else:
+            rows.append(1)
+    results = key[["walk_id"]].assign(fault_found=rows)
+    out = fieldwork.score_walk(results, key)
+    assert out["groups"]["floor"]["lift"] == pytest.approx(4.0)
+
+
+def test_broken_bikes_the_feed_still_showed_are_counted():
+    """The blind spot: neither Lyon's label nor the dock gap can see a broken
+    bike the feed still counts as available."""
+    _, key = fieldwork.build_walk(ranked(), n_top=2, n_control=2, seed=1,
+                                  extra=kaspi_groups(), n_extra=2)
+    rows = []
+    for w, g in zip(key["walk_id"], key["group"]):
+        rows.append({"walk_id": w, "fault_found": "yes", "shown_available": "yes",
+                     "_g": g})
+        rows.append({"walk_id": w, "fault_found": "no", "shown_available": "yes",
+                     "_g": g})
+    rows.append({"walk_id": key["walk_id"].iloc[0], "fault_found": "yes",
+                 "shown_available": "no", "_g": ""})
+    out = fieldwork.score_walk(pd.DataFrame(rows).drop(columns="_g"), key)
+    assert out["blind_spot"] == len(key)
+    assert sum(g["blind_spot"] for g in out["groups"].values()) == len(key)
+
+
+def test_kaspi_groups_never_take_a_station_on_the_round():
+    """K1 tests the blind spot the gap misses, so a flagged station is never in
+    a Kaspi group, even one past the top group."""
+    _, key = fieldwork.build_walk(ranked(), n_top=5, n_control=5, seed=1,
+                                  extra={"staleness": ranked()}, n_extra=3)
+    assert set(key.loc[key["group"] == "staleness", "station_id"]) == {
+        "S010", "S011", "S012"}

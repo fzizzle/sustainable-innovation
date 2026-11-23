@@ -736,3 +736,136 @@ shown only to prove that. They are not a second chance to pass.
 A note on the rise proxy: the share of off-round stations whose disabled
 count rises within 6 hours runs from about 0.10 at night to 0.87 at midday.
 It mostly tracks the daily cycle, which makes it a weak test.
+
+## 2026-11-23: staleness on a label that can see it (K4), pre-registered
+
+Written and committed before any run of `velib.backtest.score_outage`. The
+plan is `docs/superpowers/plans/2026-11-23-kaspi-implementation.md`, Task 4.
+
+**Why a new label.** Staleness is Kaspi, Raviv & Tzur's §5.2 add-on: time
+without a rental at a station that still has bikes. It fires only when nothing
+at a station gets rented, so what it can detect is a station that has stopped
+working, not one broken bike among working ones. Lyon's disabled count cannot
+score that. The fair label is `validate.goes_out_of_service`: among stations
+renting and not dark at the cut-off, those that stop renting or go dark within
+the next hour.
+
+**What is scored.** At each 3-hour cut-off from 1 Oct 22:00 UTC whose hour fits
+in the data, the top 20 open stations by staleness, with the K2 rates
+(`demand.kaspi_rates`: exposure only while ≥ 3 bikes, neighbour prior within
+400 m). Random is the share of all labelled open stations that go out. The
+shipped default rates are run beside it for comparison only; they do not
+decide.
+
+**Pass** if the pooled lift (pooled hits ÷ pooled picks ÷ mean random) is
+≥ 1.5 **and** staleness beats random at ≥ 2/3 of cut-offs.
+
+**Status of the result.** 1–4 Oct has already been used to choose and confirm
+three times, so this is exploratory either way. A pass moves staleness toward
+the station panel ("this station may have stopped renting") only after days
+that A1 collects confirm it, with the same rule. A fail drops staleness from
+the ranking for good, closing improvement-plan B2.
+
+## 2026-11-23: staleness on the out-of-service label (K4), FAIL
+
+The pre-registered test above, run once. `k = 20`, 23 cut-offs from 1 Oct 22:00
+to 4 Oct 16:00 UTC (the last cut-offs are left out because their hour runs past
+the data), Lyon.
+
+| Rates | Hits | Precision | Random | Lift | Ahead of random | Pass needs |
+|---|---|---|---|---|---|---|
+| **K2 (≥ 3 bikes, neighbours)** | **4/460** | **0.009** | **0.008** | **1.06** | **3 / 23** | ≥ 1.5 and ≥ 16 / 23 |
+| Shipped default (comparison only) | 4/460 | 0.009 | 0.008 | 1.06 | 3 / 23 | — |
+
+**Verdict: FAIL.** Staleness does not pick out stations that are about to stop
+renting. Under 1% of open Lyon stations go out of service in any given hour, so
+the test is thin: 4 hits in 460 picks. Even so, the stalest stations go out at
+about the rate of any open station, and at 20 of 23 cut-offs they did no better
+than random. The K2 rates change which stations are stalest a little, not the
+result.
+
+**Consequence for B2.** Staleness has now failed on both labels: the per-bike
+one (Lyon's disabled count, below random at every reading) and the one fitted
+to what §5.2 really detects. By the pre-registered rule it leaves the ranking.
+It stays in the code as a comparison baseline and as context in the station
+panel. Removing the analyst-mode weight slider is a product change, left for
+the project owner to decide.
+
+## 2026-11-23: Kaspi signals on the blind walk (K1), pre-registered
+
+Written before any walk that carries the new groups. The field check on the
+validation page now adds two groups to the round and the random controls:
+the top stations by staleness and by the floor signal (`velib/floor.py`, K3),
+each taken *off* the round (default 5 each). The sheet still shows no scores
+and no group names; the key records the groups. The walker now records, bike
+by bike, `fault_type` (flat tyre, broken chain, saddle missing, saddle
+reversed, dead battery, broken dock, other) and `shown_available` (did the app
+count that bike as available). `fieldwork.score_walk` reports each group's hit
+rate and lift over the controls, and counts the **blind spot**: broken bikes
+the app still showed as available.
+
+**Pass** for a Kaspi group: it finds broken *available* bikes
+(`fault_found` and `shown_available` both yes) at ≥ 1.5× the control rate,
+with at least 5 of its stations visited. Below that, the group is reported and
+dropped from the next walk. One walk of this size is a first measure of the
+blind spot, not a verdict on its own.
+
+## Correction (2026-11-23): K2's neighbour prior, and K4 re-run
+
+After the K4 run above, a label-free look at the K2 rates found station-hours
+at up to 128 rentals an hour. The neighbour pool was used raw, so a
+neighbourhood seen for a minute could set the prior. The pool is now itself
+shrunk toward the network mean with the same weight (`alpha = 5` hours)
+(`test_a_neighbour_seen_for_a_minute_cannot_set_a_wild_prior`). The K4 test,
+re-run once with the fixed rates: **5/460 = 0.011 against 0.008, lift 1.33,
+ahead of random at 4 / 23.** Still below 1.5 and 16 / 23: **the verdict stays
+FAIL.**
+
+## 2026-11-23: K2 rates on 1–4 Oct, label-free
+
+Shipped rates (every clean interval with a bike, network prior) against K2
+(only while ≥ 3 bikes, neighbour prior within 400 m), per station-hour, Lyon,
+all of 1–4 Oct. No label was read.
+
+| | Station-hours | 25 % | Median | 75 % | Max |
+|---|---|---|---|---|---|
+| Shipped | 10,817 | 3.67 | 4.54 | 5.78 | 17.5 |
+| K2 | 10,225 | 3.59 | 5.06 | 7.48 | 23.9 |
+
+K2 is higher at 71% of the station-hours both have (median ratio 1.09). That is
+the expected direction: time spent with only one or two bikes no longer drags a
+station's rate down. 592 station-hours never held 3 bikes and drop out of K2;
+the scorer falls back to the station's mean over its other hours. Per type, K2
+gives a median of 2.8 mechanical and 4.2 electric rentals an hour.
+
+## 2026-11-23: every method on every label
+
+`python3 -m velib.backtest --save` now writes `backtest_methods.parquet`, and
+the validation page shows it under "Every method we tried". Each method picks
+its top 20 at each of 24 three-hourly cut-offs (23 for the one-hour label),
+and random is the base rate of the same pool. Pooled over cut-offs; lift is
+hits over the hits random would expect from the same picks.
+
+| Method | Disabled now | Disabled off the round | Whole station breaks down within 1 h |
+|---|---|---|---|
+| Dock gap alone | **90.8% (2.23×)**, 24 / 24 | **90.6% (2.27×)**, 24 / 24 | 0.4% (0.56×) |
+| Gap and staleness, half each | 56.5% (1.38×), 22 / 24 | 53.5% (1.34×), 20 / 24 | 0.9% (1.11×) |
+| Staleness (Kaspi §5.2) | 17.9% (0.44×), 0 / 24 | 17.9% (0.45×), 0 / 24 | 0.9% (1.11×) |
+| Staleness, K2 rates *(exploratory)* | 19.2% (0.47×), 0 / 24 | 18.8% (0.47×), 0 / 24 | 1.1% (1.39×) |
+| Floor, K3 *(exploratory)* | 29.0% (0.70×), 4 / 24 | 28.8% (0.72×), 4 / 24 | 0.3% (0.39×) |
+| Bounce-backs (Kaspi §5.3) | 48.8% (1.20×), 19 / 24 | 48.3% (1.21×), 19 / 24 | 1.3% (1.66×) |
+| Random | 40.8% | 39.9% | 0.8% |
+
+What it says:
+- The dock gap is the only method well above random on Lyon's label, on and
+  off the round. Because the round holds only 4–9 of about 450 open stations,
+  "off the round" is nearly the same pool as "disabled now".
+- Every Kaspi-type signal (staleness, floor) sits below random on Lyon's label.
+  That is what point 2 of the Kaspi plan predicted: they target broken bikes
+  the feed still calls available, and Lyon labels those as fine. K2's rates
+  move staleness only from 0.44× to 0.47×.
+- On the out-of-service label every method is within noise: under 1% of open
+  stations go out in an hour, so each row rests on 1–6 hits.
+- The floor and K2 rows were built after 1–4 Oct had been used three times.
+  They can only be confirmed on days A1 collects, and their real test is the
+  blind walk (K1).

@@ -16,7 +16,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from velib import backtest, config, detect, fieldwork, ui  # noqa: E402
+from velib import backtest, config, demand, detect, fieldwork, floor, ui  # noqa: E402
 
 K = 20
 METHODS = {   # column in the report -> how the page names it
@@ -25,6 +25,73 @@ METHODS = {   # column in the report -> how the page names it
     "staleness only": "Staleness alone",
     "random": "Random stations",
 }
+
+
+QUESTIONS = {   # label -> (question, what it rests on, axis ceiling)
+    "disabled now": ("Does the station hold a disabled bike?",
+                     "From Lyon's own count of the bikes it has taken out of service.",
+                     1.0),
+    "disabled off the round": ("Does a station off the round hold a disabled bike?",
+                               "The same count, among stations the round leaves out.",
+                               1.0),
+    "out of service within 1 h": (
+        "Is the whole station about to break down?",
+        "A hit: the station stops renting or goes dark (no bikes, no free docks) "
+        "within the next hour. Under 1 station in 100 does, so hits are few.", 0.04),
+}
+
+
+def methods_figure(part, order, number, label):
+    """One question: each method's share of right picks as a dot with its 95%
+    range, on a percentage axis, against the random share as a labelled line,
+    with worse and better than random shaded either side of it."""
+    question, _basis, ceiling = QUESTIONS[label]
+    fine = ceiling < 0.1
+    pct = (lambda v: f"{100 * v:.1f}%") if fine else (lambda v: f"{100 * v:.0f}%")
+    rnd = float((part["random"] * part["picked"]).sum() / part["picked"].sum())
+    names = [METHOD_NAMES[m] for m in order]
+    colours = [look.note if lo > 1 else look.fault if hi < 1 else look.past
+               for lo, hi in zip(part["lift_low"], part["lift_high"])]
+    low, high = part["lift_low"] * part["random"], part["lift_high"] * part["random"]
+    fig = go.Figure(go.Scatter(
+        x=part["precision"], y=names, mode="markers",
+        marker=dict(size=11, color=colours, line=dict(color=look.surface, width=2)),
+        error_x=dict(type="data", symmetric=False, array=high - part["precision"],
+                     arrayminus=part["precision"] - low, thickness=2, width=5,
+                     color=look.past),
+        customdata=list(zip(part["hits"], part["picked"], part["lift"],
+                            100 * part["random"])),
+        hovertemplate=("%{y}<br>right at %{customdata[0]} of %{customdata[1]} "
+                       "picks (%{x:.1%})<br>random %{customdata[3]:.1f}% → "
+                       "%{customdata[2]:.2f}× random<extra></extra>"),
+        showlegend=False))
+    fig.add_vrect(x0=0, x1=rnd, fillcolor=look.fault, opacity=0.06, line_width=0)
+    fig.add_vrect(x0=rnd, x1=ceiling, fillcolor=look.note, opacity=0.06, line_width=0)
+    fig.add_vline(x=rnd, line=dict(color=look.text, dash="dash", width=1.5))
+    fig.add_annotation(x=rnd, y=1.0, yref="paper", yanchor="bottom", showarrow=False,
+                       text=f"<b>random {pct(rnd)}</b>", font=dict(color=look.text))
+    fig.add_annotation(x=0, y=1.0, yref="paper", yanchor="bottom", xanchor="left",
+                       showarrow=False, text="← worse than random", yshift=18,
+                       font=dict(color=look.muted, size=11))
+    fig.add_annotation(x=ceiling, y=1.0, yref="paper", yanchor="bottom",
+                       xanchor="right", showarrow=False, text="better than random →", yshift=18,
+                       font=dict(color=look.muted, size=11))
+    for name, row in zip(names, part.itertuples()):
+        fig.add_annotation(
+            x=1.0, xref="paper", xanchor="left", xshift=12, y=name, showarrow=False,
+            align="left", font=dict(family=", ".join(look.mono), size=12, color=look.text),
+            text=f"{pct(row.precision)} · {row.lift:.1f}× random · {row.hits}/{row.picked}")
+    step = ceiling / 4
+    fig.update_xaxes(range=[0, ceiling], tickvals=[i * step for i in range(5)],
+                     tickformat=".0%", showgrid=True, zeroline=False,
+                     title="share of the picked stations where the answer was yes")
+    fig.update_yaxes(autorange="reversed", showgrid=False, automargin=True)
+    fig.update_xaxes(automargin=True, title_standoff=12)
+    fig.update_layout(
+        height=360, margin=dict(l=10, r=250, t=100, b=20),
+        title=dict(text=f"{number}. {question}", x=0,
+                   xanchor="left"))
+    return fig
 
 st.set_page_config(page_title="Detector validation", page_icon=ui.PAGE_ICON, layout="wide")
 ui.apply_theme()
@@ -43,7 +110,7 @@ paths = [config.DATA_DIR / f"backtest_{name}.parquet" for name in REPORT_TABLES]
 if not all(path.is_file() for path in paths):
     ui.page_header("Detector validation")
     st.info("No backtest report yet. From `velib-explorer/`, run "
-            "`python3 -m velib.backtest --save` (about a minute).")
+            "`python3 -m velib.backtest --save` (about five minutes).")
     st.stop()
 
 report = load_report(max(path.stat().st_mtime for path in paths))
@@ -154,6 +221,86 @@ st.caption("The dock gap alone is what the detector uses by default. Staleness "
            "on its own does worse than random, and blending it in lowers "
            "precision.")
 
+st.subheader("Every method we tried")
+METHOD_NAMES = {   # backtest.METHODS -> how the page names them
+    "gap only": "Dock gap alone",
+    "combined": "Gap and staleness, half each",
+    "staleness": "Staleness (Kaspi §5.2)",
+    "staleness (K2 rates)": "Staleness, demand from busy hours (K2)",
+    "floor (K3)": "Floor (K3)",
+    "bounce-backs": "Bounce-backs (Kaspi §5.3)",
+}
+LABEL_NAMES = {
+    "disabled now": "Holds a disabled bike",
+    "disabled off the round": "Holds a disabled bike, off the round",
+    "out of service within 1 h": "Whole station breaks down within the hour",
+}
+EXPLORATORY = {"staleness (K2 rates)", "floor (K3)"}
+methods_path = config.DATA_DIR / "backtest_methods.parquet"
+if not methods_path.is_file():
+    st.info("No method comparison yet. From `velib-explorer/`, run "
+            "`python3 -m velib.backtest --save`.")
+else:
+    summary = backtest.summarise_methods(pd.read_parquet(methods_path))
+    summary = summary[summary["method"].isin(METHOD_NAMES)
+                      & summary["label"].isin(LABEL_NAMES)]
+if methods_path.is_file() and summary.empty:
+    st.info("The method comparison is empty: the data window is too short "
+            "for a check. Collect more, then run `python3 -m velib.backtest --save`.")
+elif methods_path.is_file():
+    st.caption(
+        f"Each method picks its top {K} stations at every check, and is scored on "
+        "three questions, each against random stations from the same pool. "
+        "Two questions are drawn below: does a method find stations holding a "
+        "broken bike, and does it find whole stations about to break down. The "
+        "table adds a third, *off the round*: does it find what the dispatched "
+        "round misses. A station breaks down when it stops renting or goes dark "
+        "(no bikes, no free docks); under 1 in 100 does in a given hour, so hits "
+        "are few. The breakdown question is the fair test for staleness: "
+        "time without a rental can only notice a station where nothing at all "
+        "gets rented, not one broken bike among working ones.")
+    labels = [lab for lab in backtest.LABELS if lab in set(summary["label"])]
+    order = [m for m in backtest.METHODS if m in set(summary["method"])]
+    # "Off the round" is drawn only in the table: the round holds 4-9 of about
+    # 450 Lyon stations, so its pool is nearly the "disabled now" pool.
+    charted = [lab for lab in labels if lab != "disabled off the round"]
+    for number, label in enumerate(charted, start=1):
+        part = summary[summary["label"] == label].set_index("method").reindex(order)
+        st.plotly_chart(
+            methods_figure(part, order, number, label), width="stretch",
+            theme=None, config=ui.CHART_CONFIG)
+    st.caption(
+        "Dot: the share of each method's picks where the answer was yes. "
+        "Whiskers: a 95% range; checks overlap in time, so the true range is "
+        "wider. Blue is clearly better than random, red clearly worse, grey "
+        "cannot be told apart from it. Hover a dot for its counts.")
+    table = pd.DataFrame({
+        "Method": [METHOD_NAMES[m] for m in summary["method"]],
+        "Label": [LABEL_NAMES[lab] for lab in summary["label"]],
+        "Precision": 100 * summary["precision"],
+        "Random": 100 * summary["random"],
+        "Times random": summary["lift"],
+        "Checks beating random": [f"{a} of {c}" for a, c in
+                                  zip(summary["ahead"], summary["checks"])],
+        "Stations picked": summary["picked"],
+        "Status": ["Exploratory" if m in EXPLORATORY else "Tested"
+                   for m in summary["method"]],
+    })
+    table["_m"] = [order.index(m) for m in summary["method"]]
+    table["_l"] = [labels.index(lab) for lab in summary["label"]]
+    table = table.sort_values(["_l", "_m"]).drop(columns=["_m", "_l"])
+    st.dataframe(table, width="stretch", hide_index=True, column_config={
+        "Precision": st.column_config.NumberColumn(format="%.1f%%"),
+        "Random": st.column_config.NumberColumn(format="%.1f%%"),
+        "Times random": st.column_config.NumberColumn(format="%.2f×"),
+        "Label": st.column_config.TextColumn(width="medium")})
+    st.caption(
+        "Exploratory rows (K2, K3) were built after 1–4 Oct had already been used "
+        "to choose and to confirm, so they can only be confirmed on days collected "
+        "later. The Kaspi-type signals target broken bikes the feed still calls "
+        "available, which Lyon's label cannot see; the blind field walk below is "
+        "their real test.")
+
 left, right = st.columns(2, gap="large")
 with left:
     st.subheader("Order of the round")
@@ -217,7 +364,8 @@ st.caption(
 def paris_ranking(mtime):
     snaps, events, rates = ui.load_snapshot_data("paris", mtime)
     if snaps.empty:
-        return pd.DataFrame(columns=list(detect.CERTAINTY_COLUMNS) + ["flagged"]), None
+        return (pd.DataFrame(columns=list(detect.CERTAINTY_COLUMNS) + ["flagged"]),
+                None, {})
     as_of = pd.Timestamp(snaps["ts"].max())
     cf = detect.certainty_frame(
         snaps, events, rates,
@@ -231,20 +379,37 @@ def paris_ranking(mtime):
         .sort_values("flagged", ascending=False, kind="stable")
         .reset_index(drop=True)
     )
-    return ordered, as_of
+    # K1: the Kaspi-type signals walk too, off the round, so the walk can see
+    # broken bikes the feed still counts as available.
+    open_ = detect.round_candidates(cf)
+    stale = (open_.sort_values("station_id", kind="stable")
+             .sort_values("staleness", ascending=False, kind="stable"))
+    by_type = {kind: demand.kaspi_rates(events, snaps, bike_type=kind)
+               for kind in floor.BIKE_TYPES}
+    floors = floor.floor_scores(events, as_of, by_type)
+    floors = floors[floors["expected_unusable"] > 0]
+    floor_ranked = (open_.set_index("station_id")
+                    .reindex([s for s in floors.index if s in set(open_["station_id"])])
+                    .reset_index())
+    return ordered, as_of, {"staleness": stale.reset_index(drop=True),
+                            "floor": floor_ranked}
 
 
 if "paris" not in ui.snapshot_cities():
     st.info("No Paris snapshots on disk.")
 else:
-    ranked, as_of = paris_ranking(ui.snapshot_mtime("paris"))
+    ranked, as_of, kaspi = paris_ranking(ui.snapshot_mtime("paris"))
     st.markdown(ui.freshness_badge_html(*ui.freshness(as_of))
                 + ' <span class="vhead-scope">Paris ranking used for the sheet</span>',
                 unsafe_allow_html=True)
-    pack = st.columns(3)
+    pack = st.columns(4)
     n_top = pack[0].number_input("Ranked stations", 3, 30, 10, key="walk_top")
-    n_control = pack[1].number_input("Random stations", 3, 30, 10, key="walk_control")
-    seed = pack[2].number_input("Seed", 0, 9999, 1, key="walk_seed",
+    n_extra = pack[1].number_input(
+        "Per Kaspi group", 0, 30, 5, key="walk_extra",
+        help="Stations off the round picked by staleness, and by the floor "
+             "signal. They test for broken bikes the app still shows.")
+    n_control = pack[2].number_input("Random stations", 3, 30, 10, key="walk_control")
+    seed = pack[3].number_input("Seed", 0, 9999, 1, key="walk_seed",
                                 help="Change it to draw different random stations.")
     walk_id = (
         f"paris-{config.local(as_of):%Y%m%d-%H%M}-s{int(seed)}"
@@ -253,6 +418,7 @@ else:
     sheet, key = fieldwork.build_walk(
         ranked, n_top=int(n_top), n_control=int(n_control),
         seed=int(seed), walk=walk_id,
+        extra=kaspi if int(n_extra) > 0 else None, n_extra=int(n_extra),
     )
     if sheet.empty:
         st.info("No ranked stations.")
@@ -288,13 +454,26 @@ else:
                 st.error(str(err))
             else:
                 diff = outcome["difference"]
+                names = {"top": "Ranked stations (the round)",
+                         "staleness": "Staleness (off the round)",
+                         "floor": "Floor (off the round)",
+                         "control": "Random stations"}
+                groups = outcome["groups"]
                 st.dataframe(pd.DataFrame({
-                    "Group": ["Ranked stations", "Random stations"],
-                    "Visited": [outcome["n_top"], outcome["n_control"]],
-                    "Share with a fault": [100 * outcome["top_hit_rate"],
-                                           100 * outcome["control_hit_rate"]]}),
-                    hide_index=True, column_config={
-                        "Share with a fault": st.column_config.NumberColumn(format="%.0f%%")})
+                    "Group": [names.get(g, g) for g in groups],
+                    "Visited": [v["n"] for v in groups.values()],
+                    "Share with a fault": [100 * v["hit_rate"] for v in groups.values()],
+                    "Times random": [v["lift"] for v in groups.values()],
+                    "Broken bikes the app showed": [
+                        v["blind_spot"] for v in groups.values()],
+                }), hide_index=True, column_config={
+                    "Share with a fault": st.column_config.NumberColumn(format="%.0f%%"),
+                    "Times random": st.column_config.NumberColumn(format="%.2f×")})
+                if outcome["blind_spot"] is not None:
+                    st.caption(
+                        f"{outcome['blind_spot']} broken bikes were still shown as "
+                        "available: the blind spot neither Lyon's label nor the "
+                        "dock gap can see.")
                 if pd.isna(diff):
                     st.warning("Too few stations were visited in one group to compare.")
                 elif diff <= 0:

@@ -221,6 +221,8 @@ the gap cannot tell a broken bike from a broken dock, and staleness cannot tell
 a broken bike from a station nobody visits — but on the data collected so far
 only the dock gap has actually demonstrated signal; see below.
 
+Staleness is the §5.2 add-on of Kaspi, Raviv & Tzur, "Detection of unusable bicycles in bike-sharing systems", *Omega* 65 (2016) 10–16, doi:10.1016/j.omega.2015.12.003. That paper's core method updates each bike's chance of being unusable whenever a rental passes over it, which needs bike and dock IDs the open feed lacks. Bounce-backs are its §5.3 and did not pass. The floor signal (`velib/floor.py`) is the count-level stand-in for the core idea. The paper was tested only in simulation; this project scores against a real label (Lyon) and a blind field walk (Paris).
+
 Validated on Lyon, whose GBFS publishes `num_vehicles_disabled`. Vélib' does not,
 which is why Lyon is the test set and Paris is the application. Results and the
 honest baselines are in `../docs/validation-log.md`.

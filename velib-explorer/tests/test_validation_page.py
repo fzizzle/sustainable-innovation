@@ -278,6 +278,11 @@ def test_uploading_a_sheet_needs_its_key(tmp_path, monkeypatch):
     assert (key_df["walk"] == expected_walk).all()
     assert not ({"DARK", "CLOSED"} & set(key_df["station_id"]))
     assert set(key_df.loc[key_df["flagged"] == "True", "station_id"]) == {"F1", "F2"}
+    # K1: staleness walks too, off the round, and the sheet never says so.
+    assert "staleness" in set(key_df["group"])
+    assert not (set(key_df.loc[key_df["group"] == "staleness", "station_id"])
+                & set(key_df.loc[key_df["group"] == "top", "station_id"]))
+    assert "group" not in sheet_df.columns
 
     # Uploading only the sheet must not score anything.
     filled = sheet_df.copy()
@@ -310,3 +315,40 @@ def test_uploading_a_sheet_needs_its_key(tmp_path, monkeypatch):
     assert not app.exception
     assert len(app.error) == 1
     assert "walk" in app.error[0].value.lower()
+
+
+def test_the_page_compares_every_method_on_every_label(tmp_path, monkeypatch):
+    report_dir = tmp_path / "data"
+    snaps, events = test_backtest.method_rows()
+    backtest.save_report(snaps, events, report_dir, freq="30min",
+                         sweep_freq="30min", warmup=pd.Timedelta(minutes=30), k=1)
+    app = _run_validation(report_dir, tmp_path / "empty_snapshots", monkeypatch)
+    assert not app.exception
+    assert "Every method we tried" in [s.value for s in app.subheader]
+    table = next(df.value for df in app.dataframe if "Label" in df.value.columns)
+    assert set(table["Method"]) >= {"Dock gap alone", "Floor (K3)", "Bounce-backs (Kaspi §5.3)"}
+    assert "Times random" in table.columns
+
+
+def test_the_page_renders_without_the_method_comparison(tmp_path, monkeypatch):
+    report_dir = tmp_path / "data"
+    snaps, events = test_backtest.build()
+    paths = backtest.save_report(snaps, events, report_dir, freq="30min",
+                                 sweep_freq="30min", warmup=pd.Timedelta(0),
+                                 weights=(0.0, 1.0), k=1)
+    paths["methods"].unlink()
+    app = _run_validation(report_dir, tmp_path / "empty_snapshots", monkeypatch)
+    assert not app.exception
+    assert "Every method we tried" in [s.value for s in app.subheader]
+    assert any("backtest --save" in i.value for i in app.info)
+
+
+def test_the_page_survives_an_empty_method_comparison(tmp_path, monkeypatch):
+    report_dir = tmp_path / "data"
+    snaps, events = test_backtest.build()
+    paths = backtest.save_report(snaps, events, report_dir, freq="30min",
+                                 sweep_freq="30min", warmup=pd.Timedelta(0),
+                                 weights=(0.0, 1.0), k=1)
+    pd.DataFrame(columns=list(backtest.METHOD_COLUMNS)).to_parquet(paths["methods"])
+    app = _run_validation(report_dir, tmp_path / "empty_snapshots", monkeypatch)
+    assert not app.exception
