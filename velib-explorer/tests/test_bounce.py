@@ -183,3 +183,14 @@ def test_scores_are_label_blind():
     blinded["disabled_docks"] = pd.NA
     pd.testing.assert_frame_equal(bounce.bounce_scores(snaps, as_of(snaps)),
                                   bounce.bounce_scores(blinded, as_of(snaps)))
+
+
+def test_poll_jitter_does_not_shrink_the_window():
+    """Real polls land a few microseconds over a minute apart; a return two
+    polls after the rental is still inside a 2-minute window."""
+    step = timedelta(seconds=60.0001)
+    rows = [snap(0, 5), snap(0, 4), snap(0, 4), snap(0, 5)]
+    for i, row in enumerate(rows):
+        row["ts"] = row["last_reported"] = pd.Timestamp(T0 + i * step)
+    pairs = bounce.bounce_pairs(bounce.typed_events(frame(rows)), window_min=2)
+    assert len(pairs) == 1

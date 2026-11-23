@@ -9,10 +9,11 @@ interval with exactly one rental of a type, then only quiet intervals, then one
 return of that type. That cannot tell the same bike from a coincidence, which is
 why stations are scored against a coincidence null rather than raw counts.
 
-Limits, measured on Lyon 1-4 Oct 2026 before any label was read: network-wide,
-pairs are no more common than coincidence predicts (6,087 two-minute pairs
-against about 7,700 expected), and a rent and a return inside one poll cancel
-out and are invisible. A signal can only be a per-station excess.
+Limits, measured on Lyon 1-4 Oct 2026 before any label was read: a crude
+coincidence estimate puts pairs at about 7,700 within two minutes and 18,000
+within five; 9,676 and 13,846 were seen. So there is no clear network-wide
+excess, and a rent and a return inside one poll cancel out and are invisible.
+A signal can only be a per-station excess, scored against a calibrated null.
 
 NOTHING IN THIS MODULE MAY READ disabled_bikes OR disabled_docks. Those are the
 test set. test_bounce_is_label_blind enforces it.
@@ -33,6 +34,10 @@ OTHER = "other"
 
 EVENT_COLUMNS = ("station_id", "city", "t_start", "t_end", "event")
 PAIR_COLUMNS = ("station_id", "t_rent", "t_return", "bike_type", "minutes")
+
+# Polls drift a few microseconds to seconds off the minute; without slack a
+# 2-minute window silently drops the return two polls after a rental.
+WINDOW_SLACK_MIN = 0.25
 
 _RENT_TYPE = {RENT_MECH: "mechanical", RENT_EBIKE: "ebike"}
 _RETURN_OF = {RENT_MECH: RETURN_MECH, RENT_EBIKE: RETURN_EBIKE}
@@ -96,7 +101,8 @@ def typed_events(snapshots):
 
 def bounce_pairs(events, window_min):
     """One row per bounce: a rental, only QUIET intervals, then a return of the
-    same type ending at most `window_min` minutes after the rental's poll."""
+    same type ending at most `window_min` minutes after the rental's poll
+    (plus WINDOW_SLACK_MIN, so a 2-minute window means two polls)."""
     rows = []
     if not events.empty:
         ordered = events.sort_values(["station_id", "t_end"])
@@ -108,7 +114,7 @@ def bounce_pairs(events, window_min):
                     continue
                 for j in range(i + 1, len(kinds)):
                     minutes = (ends[j] - ends[i]).total_seconds() / 60.0
-                    if minutes > window_min:
+                    if minutes > window_min + WINDOW_SLACK_MIN:
                         break
                     if kinds[j] == _RETURN_OF[kind]:
                         rows.append((station_id, ends[i], ends[j],

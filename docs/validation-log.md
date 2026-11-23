@@ -703,3 +703,36 @@ What it means:
 - The test cannot see the case bounce-back was meant for (a broken bike the
   feed still counts as available). Lyon cannot label it. It stays open for
   the blind field walk, but there is no backtest case for it.
+
+## Correction (2026-11-23): the bounce window was one poll short
+
+The final branch review found that `bounce_pairs` compared the time between
+polls with the window exactly. Lyon's polls are 60.00008 s apart (median), so
+two polls span slightly more than 2.0 minutes and the pair was dropped. Every
+"W minutes" in the two entries above really meant W − 1 polls: the grid
+{2, 3, 5} tested 1, 2 and 4 polls, and the chosen "3 min" was two polls, about
+2 minutes. The label-free count was off by the same amount: there are 9,676
+pairs within two polls, not 6,087. That is above the crude coincidence
+estimate of about 7,700. At five polls, 13,846 pairs against about 18,000
+remain below it. The crude estimate ignores the "nothing in between" rule, so
+neither number shows a clear network-wide excess.
+
+`bounce_pairs` now allows `WINDOW_SLACK_MIN = 0.25` minutes, so a window of W
+minutes means W polls (`test_poll_jitter_does_not_shrink_the_window`). The
+same grid, re-run with the fix:
+
+| W (polls) | Choose lift, 6 h | Choose lift, 24 h | Confirm lift, 24 h | Confirm ahead | Confirm rise lift |
+|---|---|---|---|---|---|
+| **2** | 1.23 | **1.34** (9 / 9) | **1.14** | 12 / 15 | 0.84 |
+| 3 | 1.14 | 1.20 | 1.18 | 11 / 15 | 0.87 |
+| 5 | 1.17 | 1.14 | 1.12 | 10 / 15 | 0.91 |
+
+The pre-registered rule picks two polls with a 24 h look-back, the same
+setting the original run tested. It confirms at 1.14 (136/300 = 0.453 against
+0.396). **The verdict is unchanged: NO-GO.** No window on the confirm half
+reaches 1.25 or a rise lift of 1.5. The confirm rows for 3 and 5 polls are
+shown only to prove that. They are not a second chance to pass.
+
+A note on the rise proxy: the share of off-round stations whose disabled
+count rises within 6 hours runs from about 0.10 at night to 0.87 at midday.
+It mostly tracks the daily cycle, which makes it a weak test.
