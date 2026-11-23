@@ -45,7 +45,7 @@ def methods_figure(part, order, number, label):
     """One question: each method's share of right picks as a dot with its 95%
     range, on a percentage axis, against the random share as a labelled line,
     with worse and better than random shaded either side of it."""
-    question, basis, ceiling = QUESTIONS[label]
+    question, _basis, ceiling = QUESTIONS[label]
     fine = ceiling < 0.1
     pct = (lambda v: f"{100 * v:.1f}%") if fine else (lambda v: f"{100 * v:.0f}%")
     rnd = float((part["random"] * part["picked"]).sum() / part["picked"].sum())
@@ -88,8 +88,8 @@ def methods_figure(part, order, number, label):
     fig.update_yaxes(autorange="reversed", showgrid=False, automargin=True)
     fig.update_xaxes(automargin=True, title_standoff=12)
     fig.update_layout(
-        height=380, margin=dict(l=10, r=250, t=120, b=20),
-        title=dict(text=f"{number}. {question}<br><sup>{basis}</sup>", x=0,
+        height=360, margin=dict(l=10, r=250, t=100, b=20),
+        title=dict(text=f"{number}. {question}", x=0,
                    xanchor="left"))
     return fig
 
@@ -254,7 +254,9 @@ elif methods_path.is_file():
         "Two questions are drawn below: does a method find stations holding a "
         "broken bike, and does it find whole stations about to break down. The "
         "table adds a third, *off the round*: does it find what the dispatched "
-        "round misses. The breakdown question is the fair test for staleness: "
+        "round misses. A station breaks down when it stops renting or goes dark "
+        "(no bikes, no free docks); under 1 in 100 does in a given hour, so hits "
+        "are few. The breakdown question is the fair test for staleness: "
         "time without a rental can only notice a station where nothing at all "
         "gets rented, not one broken bike among working ones.")
     labels = [lab for lab in backtest.LABELS if lab in set(summary["label"])]
