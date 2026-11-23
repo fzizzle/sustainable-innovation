@@ -63,10 +63,11 @@ def global_rate(events, min_bikes=1, bike_type=None):
     return float(usable["_rentals"].sum()) / hours
 
 
-def _neighbour_prior(grouped, stations, radius_m, fallback):
-    """Per row of `grouped`, the pooled rate (rentals / exposure) of the other
-    stations within `radius_m` in the same hour; `fallback` where none has
-    exposure."""
+def _neighbour_prior(grouped, stations, radius_m, fallback, alpha):
+    """Per row of `grouped`, the pooled rate of the other stations within
+    `radius_m` in the same hour, itself shrunk toward `fallback` (the network
+    mean) with the same weight `alpha`, so a neighbourhood seen for a minute
+    cannot set a wild prior; `fallback` where no neighbour has exposure."""
     import numpy as np
 
     from velib.geo import metres
@@ -85,7 +86,8 @@ def _neighbour_prior(grouped, stations, radius_m, fallback):
         .rename(columns={"station_id": "other"}), on="other")
         .groupby(["station_id", "hour"])[["rentals", "exposure_hours"]].sum())
     pooled = pooled[pooled["exposure_hours"] > 0]
-    rate = (pooled["rentals"] / pooled["exposure_hours"]).rename("_prior")
+    rate = ((pooled["rentals"] + alpha * fallback)
+            / (pooled["exposure_hours"] + alpha)).rename("_prior")
     prior = grouped[["station_id", "hour"]].merge(
         rate.reset_index(), on=["station_id", "hour"], how="left")["_prior"]
     return pd.Series(prior.fillna(fallback).to_numpy(float), index=grouped.index)
@@ -126,7 +128,7 @@ def estimate_rates(events, alpha=DEFAULT_ALPHA, min_bikes=1, bike_type=None,
     mean_rate = global_rate(events, min_bikes, bike_type)
     if alpha > 0:
         prior = (mean_rate if stations is None
-                 else _neighbour_prior(grouped, stations, radius_m, mean_rate))
+                 else _neighbour_prior(grouped, stations, radius_m, mean_rate, alpha))
         grouped["rate"] = ((grouped["rentals"] + alpha * prior)
                            / (grouped["exposure_hours"] + alpha))
     else:

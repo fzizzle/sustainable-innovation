@@ -182,7 +182,9 @@ def test_thin_stations_shrink_toward_their_neighbours_not_the_network():
     a_network = network.set_index("station_id").loc["A", "rate"]
     a_local = local.set_index("station_id").loc["A", "rate"]
     assert a_local > a_network
-    assert a_local == pytest.approx((0 + 5.0 * 10.0) / (0.1 + 5.0))
+    network_mean = 40 / (0.1 + 4 + 20)
+    prior = (40 + 5.0 * network_mean) / (4 + 5.0)
+    assert a_local == pytest.approx((0 + 5.0 * prior) / (0.1 + 5.0))
 
 
 def test_a_station_with_no_neighbours_falls_back_to_the_network_mean():
@@ -193,3 +195,15 @@ def test_a_station_with_no_neighbours_falls_back_to_the_network_mean():
     local = demand.estimate_rates(events(rows), alpha=5.0, stations=stations)
     assert local.set_index("station_id").loc["A", "rate"] == pytest.approx(
         plain.set_index("station_id").loc["A", "rate"])
+
+
+def test_a_neighbour_seen_for_a_minute_cannot_set_a_wild_prior():
+    """The neighbour pool is itself shrunk toward the network mean, so two
+    rentals in one minute next door do not make a 120-an-hour prior."""
+    rows = ([("A", 8, 6, 0, 5, "clean"), ("B", 8, 1, 2, 5, "clean")]
+            + [("C", 8, 60, 3, 5, "clean")] * 10)
+    stations = pd.DataFrame({"station_id": ["A", "B", "C"],
+                             "lat": [45.7600, 45.7620, 45.8100],
+                             "lon": [4.83, 4.83, 4.83]})
+    local = demand.estimate_rates(events(rows), alpha=5.0, stations=stations)
+    assert local.set_index("station_id").loc["A", "rate"] < 10.0
