@@ -619,3 +619,120 @@ agree exactly at 90.8% (2.33× random); the −0.8 pp shift in `orderings` from
 91.7% comes from deterministic ascending `station_id` tie-breaking in
 `rank_stations`. Ordering by unaccounted docks still reaches 13.2% more
 disabled bikes per round than the previous score (57.3 vs 50.6).
+
+## 2026-11-23: bounce-back signal, pre-registered
+
+Written and committed before any labelled run of the bounce-back scorer
+(`velib.backtest.score_bounce`, `python3 -m velib.backtest --bounce`). The plan
+is `docs/superpowers/plans/2026-11-23-bounce-back-signal.md`.
+
+**Signal.** A rental of one bike type, then only quiet polls, then a return of
+the same type at the same station within W minutes (Kaspi, Raviv & Tzur 2016,
+§5.3). Each station is scored against a coincidence null built from its own
+shrunk return rate, scaled so the network's excess is zero
+(`velib.bounce.bounce_scores`). A label-free count over 1–4 Oct found no
+network-wide excess (6,087 two-minute pairs against about 7,700 expected by
+chance), so any signal has to be a per-station excess.
+
+**What is scored.** At each 3-hour cut-off, the top 20 stations by bounce
+p-value among round candidates that are *not* on the dispatched round and have
+at least one bounce. Two proxies are scored, because Lyon's label only covers
+bikes the operator already knows are broken:
+1. *Off-round:* the share holding a disabled bike, against random over the
+   labelled off-round candidates.
+2. *Rise:* the share whose `disabled_bikes` rises within 6 hours, against the
+   rising share of off-round candidates. A cut-off whose 6 hours run past the
+   data is left out.
+
+**Choose half.** Cut-offs from 1 Oct 22:00 to 2 Oct 23:59 UTC. Grid: W ∈ {2, 3,
+5} min × look-back ∈ {6 h, 24 h}. Pick the highest pooled off-round lift
+(pooled hits ÷ pooled stations, divided by mean random). On a tie, take the
+smaller W, then the shorter look-back.
+
+**Confirm half.** The chosen configuration, run once, on cut-offs from 3 Oct
+00:00 to 4 Oct 19:10 UTC. No re-runs with other settings afterwards.
+
+**GO** only if, on the confirm half, either:
+- (a) the pooled off-round lift is ≥ 1.25 **and** precision beats random at
+  ≥ 2/3 of the cut-offs, **or**
+- (b) the pooled rise lift is ≥ 1.5.
+
+Otherwise **NO-GO**. The result is logged below either way. A GO adds the
+signal as context only (a station-panel card and a watch list). It does not
+change the dispatch rule until a held-out check (plan A2) passes.
+
+## 2026-11-23: bounce-back signal, NO-GO on 3–4 Oct
+
+The pre-registered test above, run once per configuration on the choose half
+and once on the confirm half. `k = 20`, 3-hour cut-offs, Lyon.
+
+**Choose half (1 Oct 22:00 – 2 Oct 23:59 UTC, 9 cut-offs).**
+
+| W | Look-back | Off-round hits | Precision | Random | Lift | Ahead of random | Rise lift |
+|---|---|---|---|---|---|---|---|
+| 2 min | 6 h | 88/180 | 0.489 | 0.399 | 1.23 | 7 / 9 | 1.08 |
+| 2 min | 24 h | 84/180 | 0.467 | 0.399 | 1.17 | 7 / 9 | 1.05 |
+| **3 min** | **24 h** | **97/180** | **0.539** | **0.399** | **1.35** | **9 / 9** | 1.02 |
+| 3 min | 6 h | 88/180 | 0.489 | 0.399 | 1.23 | 7 / 9 | 1.11 |
+| 5 min | 6 h | 86/180 | 0.478 | 0.399 | 1.20 | 6 / 9 | 1.10 |
+| 5 min | 24 h | 90/180 | 0.500 | 0.399 | 1.25 | 7 / 9 | 0.94 |
+
+Chosen: W = 3 min, 24 h look-back.
+
+**Confirm half (3 Oct 00:00 – 4 Oct 19:10 UTC, 15 cut-offs), run once.**
+
+| Measure | Result | GO needs |
+|---|---|---|
+| Pooled off-round precision | 137/300 = 0.457, against random 0.396 | — |
+| Pooled off-round lift | **1.15** | ≥ 1.25 |
+| Ahead of random | 12 / 15 cut-offs | ≥ 10 / 15 |
+| Pooled rise lift | 93/260 = 0.358, against 0.425 → **0.84** | ≥ 1.5 |
+
+**Verdict: NO-GO.** Rule (a) fails on lift and rule (b) fails outright.
+Bounce-backs stay out of the app.
+
+What it means:
+- Off the round, stations that bounce more than chance hold a disabled bike a
+  little more often than random (about 1.15–1.35×). The edge is too small to
+  send anyone, and it shrank from the choose half to the confirm half.
+- A bounce excess does not predict that a station's disabled count rises in
+  the next 6 hours. It scored below random.
+- Hits are nearly flat across cut-offs (often 9 of 20). With a 24-hour
+  look-back the same stations stay on top for many cut-offs, so the 15
+  confirm cut-offs are far from 15 independent checks.
+- The test cannot see the case bounce-back was meant for (a broken bike the
+  feed still counts as available). Lyon cannot label it. It stays open for
+  the blind field walk, but there is no backtest case for it.
+
+## Correction (2026-11-23): the bounce window was one poll short
+
+The final branch review found that `bounce_pairs` compared the time between
+polls with the window exactly. Lyon's polls are 60.00008 s apart (median), so
+two polls span slightly more than 2.0 minutes and the pair was dropped. Every
+"W minutes" in the two entries above really meant W − 1 polls: the grid
+{2, 3, 5} tested 1, 2 and 4 polls, and the chosen "3 min" was two polls, about
+2 minutes. The label-free count was off by the same amount: there are 9,676
+pairs within two polls, not 6,087. That is above the crude coincidence
+estimate of about 7,700. At five polls, 13,846 pairs against about 18,000
+remain below it. The crude estimate ignores the "nothing in between" rule, so
+neither number shows a clear network-wide excess.
+
+`bounce_pairs` now allows `WINDOW_SLACK_MIN = 0.25` minutes, so a window of W
+minutes means W polls (`test_poll_jitter_does_not_shrink_the_window`). The
+same grid, re-run with the fix:
+
+| W (polls) | Choose lift, 6 h | Choose lift, 24 h | Confirm lift, 24 h | Confirm ahead | Confirm rise lift |
+|---|---|---|---|---|---|
+| **2** | 1.23 | **1.34** (9 / 9) | **1.14** | 12 / 15 | 0.84 |
+| 3 | 1.14 | 1.20 | 1.18 | 11 / 15 | 0.87 |
+| 5 | 1.17 | 1.14 | 1.12 | 10 / 15 | 0.91 |
+
+The pre-registered rule picks two polls with a 24 h look-back, the same
+setting the original run tested. It confirms at 1.14 (136/300 = 0.453 against
+0.396). **The verdict is unchanged: NO-GO.** No window on the confirm half
+reaches 1.25 or a rise lift of 1.5. The confirm rows for 3 and 5 polls are
+shown only to prove that. They are not a second chance to pass.
+
+A note on the rise proxy: the share of off-round stations whose disabled
+count rises within 6 hours runs from about 0.10 at night to 0.87 at midday.
+It mostly tracks the daily cycle, which makes it a weak test.

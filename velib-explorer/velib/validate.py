@@ -148,3 +148,29 @@ def evaluate(snapshots, events, rates, k=20, **kwargs):
     table["lift_over_random"] = table["precision_at_k"] / random_precision \
         if random_precision else float("nan")
     return table
+
+
+def disabled_rises(snapshots, cutoff, horizon):
+    """
+    Whether each station's disabled_bikes rose within `horizon` after `cutoff`:
+    its maximum in (cutoff, cutoff + horizon] is above its last value at or
+    before cutoff. The leading-indicator check for signals that may fire before
+    the operator disables a bike. A station with no known reading on either
+    side is left out: unknown is not "no rise".
+    """
+    columns = ["station_id", "rises"]
+    if snapshots.empty:
+        return pd.DataFrame(columns=columns)
+    cutoff = pd.Timestamp(cutoff)
+    ordered = snapshots.sort_values("ts")
+    before = (ordered[ordered["ts"] <= cutoff]
+              .drop_duplicates(subset=["station_id"], keep="last")
+              .set_index("station_id")["disabled_bikes"].dropna())
+    window = ordered[(ordered["ts"] > cutoff) & (ordered["ts"] <= cutoff + horizon)]
+    after = (window.dropna(subset=["disabled_bikes"])
+             .groupby("station_id")["disabled_bikes"].max())
+    both = before.index.intersection(after.index)
+    if both.empty:
+        return pd.DataFrame(columns=columns)
+    rises = after[both].astype(float) > before[both].astype(float)
+    return pd.DataFrame({"station_id": list(both), "rises": rises.tolist()})[columns]

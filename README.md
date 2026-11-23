@@ -134,7 +134,7 @@ To collect fresh data from Paris and Lyon every minute, run:
 ./run_poller.sh start      # status | stop
 ```
 
-The test suite has 442 tests and takes about 18 s:
+The test suite has 471 tests and takes about 18 s:
 
 ```bash
 python3 -m pytest
@@ -172,6 +172,12 @@ validation city.
 - **Staleness did not help.** The second signal, a Kaspi-style "too long
   without a rental" score, scored below random. It stays in the app as context
   but is off by default.
+- **Bounce-backs did not help either.** A bike rented and the same type
+  returned within 2 minutes (Kaspi et al. suggest the idea) was tested off the
+  dispatched round with a pre-registered stop rule. It was 1.14× random on the
+  confirming days, short of the 1.25× needed. At one poll a minute most
+  bounces are invisible or coincidental. See the
+  [validation log](docs/validation-log.md).
 
 ## Built with
 

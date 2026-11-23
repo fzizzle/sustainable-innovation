@@ -166,3 +166,51 @@ def test_alternative_orderings_keep_closed_stations_last():
             f"{name} did not keep the closed station last: "
             f"{ordered['station_id'].tolist()}"
         )
+
+
+def bounce_rows(minutes=range(5)):
+    """`held` is on the round and bouncing; `bouncer` bounces off the round
+    with a disabled bike; `calm` is off the round and quiet."""
+    rows = []
+    for m in minutes:
+        out = m == 1
+        rows.append(snap(m, "held", docks=8 if out else 7, bikes=6 if out else 7,
+                         disabled=3))
+        rows.append(snap(m, "bouncer", docks=14 if out else 13,
+                         bikes=6 if out else 7, disabled=1))
+        rows.append(snap(m, "calm", docks=13, disabled=0))
+    return rows
+
+
+def score_bounce(rows, cutoff_min=4):
+    snaps = pd.DataFrame(rows, columns=list(feeds.SNAPSHOT_COLUMNS))
+    return backtest.score_bounce(
+        snaps, rentals.infer_events(snaps),
+        [pd.Timestamp(T0 + timedelta(minutes=cutoff_min))])
+
+
+def test_bounce_scorer_excludes_stations_on_the_round():
+    out = score_bounce(bounce_rows())
+    assert list(out.columns) == list(backtest.BOUNCE_COLUMNS)
+    row = out.iloc[0]
+    assert row["off_round"] == 1
+    assert row["hits"] == 1
+    assert row["random"] == 0.5
+
+
+def test_bounce_scorer_cannot_see_after_its_cutoff():
+    before = score_bounce(bounce_rows())
+    later = bounce_rows()
+    for m in (5, 6, 7):
+        out = m == 6
+        later.append(snap(m, "calm", docks=14 if out else 13,
+                          bikes=6 if out else 7, disabled=0))
+    after = score_bounce(later)
+    for column in ("off_round", "hits", "random"):
+        assert after[column].tolist() == before[column].tolist()
+
+
+def test_rise_is_unknown_when_the_horizon_runs_past_the_data():
+    out = score_bounce(bounce_rows())
+    assert pd.isna(out.iloc[0]["rise_hits"])
+    assert pd.isna(out.iloc[0]["rise_random"])
