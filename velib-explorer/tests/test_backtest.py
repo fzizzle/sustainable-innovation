@@ -311,3 +311,17 @@ def test_the_comparison_is_saved_with_the_report(tmp_path):
                                  warmup=pd.Timedelta(minutes=30), k=1)
     assert paths["methods"].name == "backtest_methods.parquet"
     assert set(pd.read_parquet(paths["methods"])["method"]) == set(backtest.METHODS)
+
+
+def test_the_summary_gives_a_95_percent_interval_on_lift():
+    """Few hits mean a wide interval: the chart must show that 2 hits in 460
+    is not the same evidence as 436 in 480. Exact Poisson interval on the hits,
+    divided by the hits random would expect."""
+    table = pd.DataFrame({
+        "cutoff": [1, 1], "method": ["a", "b"], "label": ["x", "x"],
+        "picked": [100, 100], "hits": [80, 2], "random": [0.4, 0.01]})
+    out = backtest.summarise_methods(table).set_index("method")
+    assert out.loc["a", "lift_low"] < out.loc["a", "lift"] < out.loc["a", "lift_high"]
+    assert out.loc["a", "lift_high"] - out.loc["a", "lift_low"] < 1.0
+    assert out.loc["b", "lift_low"] < 0.5 and out.loc["b", "lift_high"] > 5
+    assert out.loc["b", "lift_low"] == pytest.approx(0.2422, abs=1e-3)

@@ -369,24 +369,39 @@ def compare_methods(snapshots, events, cutoffs, k=20, horizon=OUTAGE_HORIZON,
 
 
 SUMMARY_COLUMNS = ("method", "label", "picked", "hits", "precision", "random",
-                   "lift", "ahead", "checks")
+                   "lift", "lift_low", "lift_high", "ahead", "checks")
+
+
+def _poisson_interval(hits, level=0.95):
+    """Exact (Garwood) interval on a Poisson count."""
+    from scipy.stats import chi2
+
+    tail = (1 - level) / 2
+    low = 0.0 if hits == 0 else chi2.ppf(tail, 2 * hits) / 2
+    return float(low), float(chi2.ppf(1 - tail, 2 * hits + 2) / 2)
 
 
 def summarise_methods(table):
     """Pool each (method, label) over cut-offs: precision is pooled hits over
     pooled picks, random the picks-weighted base rate, and lift the hits over
     the hits random would expect from the same picks. `ahead` counts cut-offs
-    where the method beat random; `checks` those where it picked anything."""
+    where the method beat random; `checks` those where it picked anything.
+    `lift_low`/`lift_high` are a 95% interval: the exact Poisson interval on
+    the hits over the expected hits. Checks are not independent (a broken bike
+    stays broken across several), so it is narrower than the truth."""
     rows = []
     for (method, label), group in table.groupby(["method", "label"], sort=False):
         used = group[group["picked"] > 0]
         picked, hits = int(used["picked"].sum()), int(used["hits"].sum())
         expected = float((used["picked"] * used["random"]).sum())
+        low, high = _poisson_interval(hits)
         rows.append({
             "method": method, "label": label, "picked": picked, "hits": hits,
             "precision": hits / picked if picked else float("nan"),
             "random": expected / picked if picked else float("nan"),
             "lift": hits / expected if expected > 0 else float("nan"),
+            "lift_low": low / expected if expected > 0 else float("nan"),
+            "lift_high": high / expected if expected > 0 else float("nan"),
             "ahead": int((used["hits"] / used["picked"] > used["random"]).sum()),
             "checks": int(len(used)),
         })

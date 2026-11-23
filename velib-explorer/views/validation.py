@@ -26,6 +26,73 @@ METHODS = {   # column in the report -> how the page names it
     "random": "Random stations",
 }
 
+
+QUESTIONS = {   # label -> (question, what it rests on, axis ceiling)
+    "disabled now": ("Does the station hold a disabled bike?",
+                     "From Lyon's own count of the bikes it has taken out of service.",
+                     1.0),
+    "disabled off the round": ("Does a station off the round hold a disabled bike?",
+                               "The same count, among stations the round leaves out.",
+                               1.0),
+    "out of service within 1 h": (
+        "Does the station stop renting within the hour?",
+        "The fair test for staleness. Under 1 station in 100 does, so each "
+        "method has only a handful of hits.", 0.04),
+}
+
+
+def methods_figure(part, order, number, label):
+    """One question: each method's share of right picks as a dot with its 95%
+    range, on a percentage axis, against the random share as a labelled line,
+    with worse and better than random shaded either side of it."""
+    question, basis, ceiling = QUESTIONS[label]
+    fine = ceiling < 0.1
+    pct = (lambda v: f"{100 * v:.1f}%") if fine else (lambda v: f"{100 * v:.0f}%")
+    rnd = float((part["random"] * part["picked"]).sum() / part["picked"].sum())
+    names = [METHOD_NAMES[m] for m in order]
+    colours = [look.note if lo > 1 else look.fault if hi < 1 else look.past
+               for lo, hi in zip(part["lift_low"], part["lift_high"])]
+    low, high = part["lift_low"] * part["random"], part["lift_high"] * part["random"]
+    fig = go.Figure(go.Scatter(
+        x=part["precision"], y=names, mode="markers",
+        marker=dict(size=11, color=colours, line=dict(color=look.surface, width=2)),
+        error_x=dict(type="data", symmetric=False, array=high - part["precision"],
+                     arrayminus=part["precision"] - low, thickness=2, width=5,
+                     color=look.past),
+        customdata=list(zip(part["hits"], part["picked"], part["lift"],
+                            100 * part["random"])),
+        hovertemplate=("%{y}<br>right at %{customdata[0]} of %{customdata[1]} "
+                       "picks (%{x:.1%})<br>random %{customdata[3]:.1f}% → "
+                       "%{customdata[2]:.2f}× random<extra></extra>"),
+        showlegend=False))
+    fig.add_vrect(x0=0, x1=rnd, fillcolor=look.fault, opacity=0.06, line_width=0)
+    fig.add_vrect(x0=rnd, x1=ceiling, fillcolor=look.note, opacity=0.06, line_width=0)
+    fig.add_vline(x=rnd, line=dict(color=look.text, dash="dash", width=1.5))
+    fig.add_annotation(x=rnd, y=1.0, yref="paper", yanchor="bottom", showarrow=False,
+                       text=f"<b>random {pct(rnd)}</b>", font=dict(color=look.text))
+    fig.add_annotation(x=0, y=1.0, yref="paper", yanchor="bottom", xanchor="left",
+                       showarrow=False, text="← worse than random", yshift=18,
+                       font=dict(color=look.muted, size=11))
+    fig.add_annotation(x=ceiling, y=1.0, yref="paper", yanchor="bottom",
+                       xanchor="right", showarrow=False, text="better than random →", yshift=18,
+                       font=dict(color=look.muted, size=11))
+    for name, row in zip(names, part.itertuples()):
+        fig.add_annotation(
+            x=1.0, xref="paper", xanchor="left", xshift=12, y=name, showarrow=False,
+            align="left", font=dict(family=", ".join(look.mono), size=12, color=look.text),
+            text=f"{pct(row.precision)} · {row.lift:.1f}× random · {row.hits}/{row.picked}")
+    step = ceiling / 4
+    fig.update_xaxes(range=[0, ceiling], tickvals=[i * step for i in range(5)],
+                     tickformat=".0%", showgrid=True, zeroline=False,
+                     title="share of the picked stations where the answer was yes")
+    fig.update_yaxes(autorange="reversed", showgrid=False, automargin=True)
+    fig.update_xaxes(automargin=True, title_standoff=12)
+    fig.update_layout(
+        height=380, margin=dict(l=10, r=250, t=120, b=20),
+        title=dict(text=f"{number}. {question}<br><sup>{basis}</sup>", x=0,
+                   xanchor="left"))
+    return fig
+
 st.set_page_config(page_title="Detector validation", page_icon=ui.PAGE_ICON, layout="wide")
 ui.apply_theme()
 
@@ -187,34 +254,21 @@ elif methods_path.is_file():
         "*Off the round* asks whether a method finds what the dispatched round "
         "misses. *Stops renting* is the fair test for staleness, which can only "
         "notice a station where nothing gets rented.")
-    from plotly.subplots import make_subplots
     labels = [lab for lab in backtest.LABELS if lab in set(summary["label"])]
     order = [m for m in backtest.METHODS if m in set(summary["method"])]
-    fig = make_subplots(rows=1, cols=len(labels), shared_yaxes=True,
-                        horizontal_spacing=0.04,
-                        subplot_titles=[LABEL_NAMES[lab] for lab in labels])
-    for col, label in enumerate(labels, start=1):
+    # "Off the round" is drawn only in the table: the round holds 4-9 of about
+    # 450 Lyon stations, so its pool is nearly the "disabled now" pool.
+    charted = [lab for lab in labels if lab != "disabled off the round"]
+    for number, label in enumerate(charted, start=1):
         part = summary[summary["label"] == label].set_index("method").reindex(order)
-        fig.add_trace(go.Bar(
-            y=[METHOD_NAMES[m] for m in order], x=part["lift"], orientation="h",
-            marker=dict(color=[look.fault if v >= 1 else look.past
-                               for v in part["lift"].fillna(0)],
-                        cornerradius=4),
-            customdata=list(zip(100 * part["precision"], 100 * part["random"],
-                                part["hits"], part["picked"])),
-            hovertemplate=("%{y}<br>%{x:.2f}× random<br>"
-                           "%{customdata[0]:.0f}% vs %{customdata[1]:.0f}% random"
-                           "<br>%{customdata[2]} of %{customdata[3]} picks"
-                           "<extra></extra>"),
-            showlegend=False), row=1, col=col)
-        fig.add_vline(x=1.0, line=dict(color=look.text, dash="dot", width=1),
-                      row=1, col=col)
-        fig.update_xaxes(title_text="× random", row=1, col=col, rangemode="tozero")
-    fig.update_yaxes(autorange="reversed")
-    fig.update_layout(height=340, bargap=0.35, margin=dict(l=10, r=10, t=40))
-    ui.chart(fig)
-    st.caption("The dotted line is random. Red bars beat it; grey ones do not. "
-               "Hover a bar for its precision and how many stations it picked.")
+        st.plotly_chart(
+            methods_figure(part, order, number, label), width="stretch",
+            theme=None, config=ui.CHART_CONFIG)
+    st.caption(
+        "Dot: the share of each method's picks where the answer was yes. "
+        "Whiskers: a 95% range; checks overlap in time, so the true range is "
+        "wider. Blue is clearly better than random, red clearly worse, grey "
+        "cannot be told apart from it. Hover a dot for its counts.")
     table = pd.DataFrame({
         "Method": [METHOD_NAMES[m] for m in summary["method"]],
         "Label": [LABEL_NAMES[lab] for lab in summary["label"]],
