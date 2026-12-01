@@ -1,0 +1,24 @@
+<section id="pipeline">
+<p class="eyebrow">How it works</p>
+<h2>From the open feed to a mechanic’s round, every minute</h2>
+<div class="grow"></div>
+<div class="pipe rise" style="--i:0;">
+<div class="pstep"><p class="k">1</p><p class="t">Read the open feed</p><p class="s">Each station’s capacity, bikes and free docks, every 60 s</p></div>
+<x-connector head="end" style="width:48px; height:0;"></x-connector>
+<div class="pstep"><p class="k">2</p><p class="t">Count unaccounted docks</p><p class="s">Docks that hold no bike and are not free</p></div>
+<x-connector head="end" style="width:48px; height:0;"></x-connector>
+<div class="pstep us"><p class="k">3</p><p class="t">Apply the rule</p><p class="s">5 or more unaccounted docks, for 3 minutes</p></div>
+<x-connector head="end" style="width:48px; height:0;"></x-connector>
+<div class="pstep"><p class="k">4</p><p class="t">Rank the round</p><p class="s">Largest gap first, or as a walking route</p></div>
+<x-connector head="end" style="width:48px; height:0;"></x-connector>
+<div class="pstep"><p class="k">5</p><p class="t">Show it</p><p class="s">A map and a sheet for mechanics, and Live Finder for riders</p></div>
+</div>
+<div class="grow"></div>
+<div class="chips rise" style="--i:1;">
+<div class="chip"><p>Paris and Lyon, read every minute</p></div>
+<div class="chip"><p>No API key, no operator data</p></div>
+<div class="chip"><p>Python and Streamlit, 471 tests</p></div>
+</div>
+<div class="foot"><p>Docktally · Team 20</p><div class="pg"></div></div>
+<aside>Docktally works in five steps. First, it reads the open feed for Paris and Lyon every minute; for each station the feed gives its number of docks, of bikes and of free docks. Second, it counts the docks that hold no bike and are not free. We call these unaccounted docks. Third, it applies one rule: a station is flagged when it has 5 or more unaccounted docks for 3 minutes in a row. Fourth, it ranks the flagged stations into a round, largest gap first, or in walking order. Fifth, it shows the round on a map and as a printable sheet for mechanics, and the same signal feeds Live Finder for riders. It needs no API key and no data from the operator, and the code is tested by 471 automated tests.</aside>
+</section>
